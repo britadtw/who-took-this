@@ -1,0 +1,14 @@
+services:
+  who-took-this:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${HOST_BIND:-127.0.0.1}:${HOST_PORT:-3516}:3237"
+    environment:
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    volumes:
+      - photos:/app/data
+volumes:
+  photos:
+    name: ${PHOTO_VOLUME:-who-took-this-data}

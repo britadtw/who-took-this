@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
+import { randomBytes } from 'node:crypto';
+import { createApp } from '../server.mjs';
+
+async function fixture(t,password) {
+  const dir = mkdtempSync(join(tmpdir(),'wtt-admin-'));
+  const dbPath = join(dir,'rooms.db');
+  const server = createApp({dbPath,adminPassword:password});
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const base = 'http://127.0.0.1:' + server.address().port;
+  t.after(async () => {
+    await new Promise(resolve => server.close(resolve));
+    rmSync(dir,{recursive:true,force:true});
+  });
+  return {dir,dbPath,fetch:(path,opts) => fetch(base + path,opts)};
+}
+test('admin page and endpoints stay closed without configuration', async t => {
+  const app = await fixture(t,'');
+  for (const path of ['/admin','/admin.mjs','/api/admin/overview']) assert.equal((await app.fetch(path)).status,404);
+});
+test('operator sign-in, room queries, snapshot, cleanup and logout',async t => {
+  const password = randomBytes(16).toString('hex');
+  const app = await fixture(t,password);
+  const headers = {'Content-Type':'application/json','X-Admin-CSRF':'1'};
+  const post = (path,body) => app.fetch(path,{method:'POST',headers,body:JSON.stringify(body)});
+  assert.equal((await app.fetch('/admin')).status,200);
+  assert.equal((await app.fetch('/api/admin/overview')).status,401);
+  assert.equal((await post('/api/admin/login',{password:'wrong'})).status,401);
+  const login = await post('/api/admin/login',{password});
+  assert.equal(login.status,200);
+  const cookie = login.headers.get('set-cookie');
+  assert.match(cookie,/HttpOnly/);
+  headers.Cookie = cookie.split(';')[0];
+  const get = path => app.fetch(path,{headers});
+  await app.fetch('/');
+  const make = async topic => (await (await post('/api/rooms',{name:'測試房主',topic})).json());
+  const first = await make('保留這桌'), second = await make('已結束');
+  await app.fetch('/api/rooms/'+first.id,{headers:{Authorization:'Bearer '+first.token}});
+  const db = new DatabaseSync(app.dbPath);
+  t.after(()=>db.close());
+  db.prepare("UPDATE rooms SET state=json_set(state,'$.phase','guess') WHERE id=?").run(second.id);
+  db.prepare("UPDATE rooms SET state=json_set(state,'$.phase','done') WHERE id=?").run(second.id);
+  const overview = await (await get('/api/admin/overview')).json();
+  assert.deepEqual(overview.totals,{created:2,started:1,finished:1,visits:1});
+  assert.equal(overview.online,1);
+  const listing = await (await get('/api/admin/rooms?phase=done&q='+encodeURIComponent('結束'))).json();
+  assert.equal(listing.total,1);
+  assert.equal(listing.rows[0].id,second.id);
+  assert.ok(!JSON.stringify(listing).includes(second.token));
+  assert.equal((await app.fetch('/api/admin/rooms/'+first.id,{method:'DELETE',headers:{Cookie:headers.Cookie}})).status,403);
+  assert.equal((await (await post('/api/admin/cleanup',{})).json()).count,1);
+  const snap = await post('/api/admin/backup',{});
+  assert.equal(snap.status,200);
+  const file = join(app.dir,'restored.sqlite');
+  writeFileSync(file,Buffer.from(await snap.arrayBuffer()));
+  const restored = new DatabaseSync(file);
+  assert.equal(restored.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
+  assert.equal(restored.prepare('SELECT count(*) n FROM rooms').get().n,2); restored.close();
+  assert.equal((await (await post('/api/admin/cleanup',{confirm:true})).json()).deleted,1);
+  assert.equal((await app.fetch('/api/admin/rooms/'+first.id,{method:'DELETE',headers})).status,200);
+  const after = await (await get('/api/admin/overview')).json();
+  assert.equal(after.totals.finished,1); assert.equal(after.rooms,0); assert.equal(after.online,0);
+  assert.equal((await post('/api/admin/logout',{})).status,200);
+  assert.equal((await get('/api/admin/overview')).status,401);
+});

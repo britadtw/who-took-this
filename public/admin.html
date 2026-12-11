@@ -1,0 +1,17 @@
+<!doctype html><html lang="zh-Hant-TW"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<title>管理後台 · 這張誰拍的？</title><link rel="stylesheet" href="/style.css"><script type="module" src="/admin.mjs"></script>
+</head><body>
+<header><a class="brand" href="/"><span class="camera" aria-hidden="true"></span>這張誰拍的？</a></header>
+<main class="ops">
+<section class="panel single" id="gate" hidden><h1 class="room-title">管理員登入</h1><form id="login"><label>管理密碼<input name="password" type="password" autocomplete="current-password" required></label><button class="primary">登入</button><p class="formError" id="error" role="alert"></p></form></section>
+<section id="dashboard" hidden>
+<div class="room-head"><h1 class="room-title">營運後台</h1><button id="logout">登出</button></div>
+<p id="status" role="status"></p>
+<div class="panel"><h2>即時房況</h2><p id="live"></p><p class="note" id="health"></p><button id="refresh">重新整理</button></div>
+<div class="panel"><h2>近 14 天遊戲使用量</h2><p id="totals"></p><details><summary>查看每日紀錄（台灣時間）</summary><div class="scroll"><table><thead><tr><th>日期</th><th>頁面瀏覽</th><th>開桌</th><th>開場</th><th>完賽</th></tr></thead><tbody id="days"></tbody></table></div></details></div>
+<div class="panel"><h2>房間管理</h2><form id="filter"><label>主題或房號<input name="q" type="search" maxlength="100"></label><label>房況<select name="phase"><option value="">全部</option><option value="lobby">收照片</option><option value="guess">猜題</option><option value="reveal">揭曉</option><option value="done">完賽</option></select></label><button>查詢</button></form>
+<div class="scroll"><table><thead><tr><th>房間</th><th>進度</th><th>人／照片</th><th>到期時間</th><th>操作</th></tr></thead><tbody id="rooms"></tbody></table></div>
+<div class="pager"><button id="prev">上一頁</button><span id="page"></span><button id="next">下一頁</button></div></div>
+<div class="panel"><h2>資料維護</h2><p class="note">SQLite 快照包含照片、故事和玩家登入憑證。下載後請妥善保存，並自行刪除已過期的備份。</p><button id="backup">下載 SQLite 快照</button> <button id="cleanup">清理已完賽及過期房間</button></div>
+</section><p id="serviceError" role="alert"></p></main></body></html>
