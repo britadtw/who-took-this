@@ -89,7 +89,32 @@ test('a table survives restart, keeps answers private, finishes and deletes all 
   assert.equal(result.phase, 'done');
   assert.equal(result.correct, 2);
   assert.equal((await api('/delete', {}, tokens[1])).status, 403);
-  assert.equal((await api('/delete', {}, tokens[0])).status, 200);
+  const replay = { game: 1, topic: '看見它就會想到某個朋友' };
+  assert.equal((await api('/replay', replay, tokens[1])).status, 403);
+  const replies = await Promise.all([1, 2].map(() => api('/replay', replay, tokens[0])));
+  assert.deepEqual(replies.map(r => r.status).sort(), [200, 409]);
+  await stop(); await start();
+  for (const [i, token] of tokens.entries()) {
+    const s = (await api('', undefined, token)).data;
+    assert.equal(s.game, 2);
+    assert.equal(s.topic, replay.topic);
+    assert.equal(s.phase, 'lobby');
+    assert.equal(s.me, ids[i]);
+    assert.equal(s.story, '');
+    assert.ok(s.players.every(p => !p.ready));
+    assert.equal(s.expires, result.expires);
+  }
+  const store = new DatabaseSync(dbPath);
+  assert.equal(store.prepare('SELECT count(*) n FROM photos WHERE room=?').get(room.id).n, 0);
+  store.close();
+  assert.equal((await api('/photo', { game: 1, story: '舊照片', image }, tokens[0])).status, 409);
+  assert.equal((await api('/start', {game: 2}, tokens[0])).status, 409);
+  for (const token of tokens.slice(0,3)) assert.equal((await api('/photo', {game:2, story:'新故事', image}, token)).status,200);
+  assert.equal((await api('/start', {game:2}, tokens[0])).data.count,0);
+  assert.equal((await api('/image/0?game=1', undefined, tokens[1])).status,409);
+  assert.equal((await api('/reveal', {index:0,game:1}, tokens[0])).status,409);
+  assert.equal((await api('/reveal', {index:0,game:2}, tokens[0])).data.story,'新故事');
+  assert.equal((await api('/delete', {game:2}, tokens[0])).status, 200);
   assert.equal((await api('')).status, 404);
   const expired = await create();
   const expPath = '/api/rooms/' + expired.id;

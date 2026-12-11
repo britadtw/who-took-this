@@ -62,3 +62,9 @@ dialog textarea{margin:16px 0}form .primary{margin-top:10px}
 .ops #filter,.ops .pager{display:flex;gap:12px;align-items:end;flex-wrap:wrap}
 .ops #filter label{margin:0}.ops select{display:block;font:inherit;margin-top:5px;padding:10px;border-radius:6px}
 .ops .pager{align-items:center}.ops #status:not(:empty){margin:12px 0}
+
+.topic-heading{display:flex;align-items:center;justify-content:space-between;margin-top:12px}
+.topic-suggestions{display:grid;gap:6px}
+.topic-suggestions button{justify-content:flex-start;text-align:left;line-height:1.4}
+.topic-suggestions [aria-pressed=true]{color:var(--paper);background:var(--pine)}
+.bank-label select{display:block;width:100%;margin-top:5px;border:1px solid #9ba88f;border-radius:6px;padding:10px;font:inherit;font-size:16px;color:var(--ink);background:#fffdf7}

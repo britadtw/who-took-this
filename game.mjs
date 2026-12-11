@@ -34,6 +34,22 @@ export function newRoom(topic, name, now) {
 export function command(room, player, action, body) {
   const host = player.id === room.players[0].id;
   if (action !== 'vote') check(host, '只有房主能操作。', 403);
+  if (action === 'replay') {
+    check(room.phase === 'done', '本局結束後才能再玩一局。');
+    const topic = field(body.topic, 50, '主題');
+    room.pastTopics = [...new Set([...(room.pastTopics || []), room.topic])];
+    room.topic = topic;
+    room.game = (room.game ?? 1) + 1;
+    room.phase = 'lobby';
+    room.order = [];
+    room.index = 0;
+    room.votes = {};
+    for (const participant of room.players) {
+      participant.ready = false;
+      participant.story = '';
+    }
+    return;
+  }
   if (action === 'start') {
     check(room.phase === 'lobby', '已經開場。');
     const order = room.players.filter(p => p.ready).map(p => p.id);
@@ -69,7 +85,7 @@ export function view(room, player) {
   const { topic, phase, expires } = room;
   if (!player) return { topic, phase, expires };
   const state = {
-    topic, phase, expires, me: player.id, host: player === room.players[0],
+    topic, phase, expires, game: room.game ?? 1, me: player.id, host: player === room.players[0],
     players: room.players.map(({ id, name, ready }) => ({ id, name, ready }))
   };
   if (phase === 'lobby') return { ...state, story: player.story };
@@ -81,7 +97,7 @@ export function view(room, player) {
   if (phase === 'done') {
     const guesses = room.order.slice(0, -1).map((answer, i) => [answer, room.votes[i]?.[player.id]])
       .filter(([answer, vote]) => answer !== player.id && vote);
-    return { ...state, guessed: guesses.length, correct: guesses.filter(([a, v]) => a === v).length };
+    return { ...state, pastTopics: [...(room.pastTopics || []), topic], guessed: guesses.length, correct: guesses.filter(([a, v]) => a === v).length };
   }
   Object.assign(state, { own, choice: votes[player.id], count: Object.keys(votes).length });
   if (phase === 'reveal') {

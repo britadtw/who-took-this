@@ -1,3 +1,5 @@
+import { allTopics, categories, drawTopics } from './topics.mjs';
+
 const $ = s => document.querySelector(s);
 const app = $('#app');
 const sheet = $('#sheet');
@@ -15,7 +17,8 @@ if (id && recovery) {
 let state, screen, busy = false, syncing = false, serial = 0;
 let pendingImage, preparing = false, pickVersion = 0, noticeTimer;
 let imageKey, imageUrl, imageTask;
-const topicDefault = '今年最想講的一張';
+let suggestedTopics = [];
+let shownTopics = [];
 
 function notify(message) {
   clearTimeout(noticeTimer);
@@ -56,9 +59,38 @@ function demo(choice) {
 function nameField() {
   return '<label>你的暱稱<input name="name" maxlength="18" required autocomplete="nickname" value="' + escape(localStorage.getItem('snapshot:name')) + '"></label>';
 }
-function createForm() {
-  modal(`<h2>開一桌</h2><form id="createForm"><label>這桌想聊什麼？<input name="topic" maxlength="50" required value="${topicDefault}"></label>
-    ${nameField()}<button class="primary">建立房間</button><p class="formError" role="alert"></p></form>`);
+function topicForm(replay = false) {
+  const groups = Object.entries(categories).map(([category, topics]) =>
+    `<optgroup label="${category}">${topics.map(topic => `<option>${escape(topic)}</option>`).join('')}</optgroup>`
+  ).join('');
+  modal(`<h2>${replay ? '原班人馬再玩一局' : '開一桌'}</h2>
+    <form id="${replay ? 'replayForm' : 'createForm'}">
+    <div class="topic-heading"><strong>這局抽到的題目</strong>${button('換三題 ↻','shuffle','link')}</div>
+    <div id="suggestions" class="topic-suggestions"></div>
+    <label class="bank-label">從 ${allTopics.length} 題裡挑<select id="bank"><option value="">依分類挑題目</option>${groups}</select></label>
+    <label>這局的主題（可自己改）<input name="topic" maxlength="50" required></label>
+    ${replay ? '<p class="note">原桌的朋友會自動進入新局，上一局的照片、故事和分數會清除。</p>' : nameField()}
+    <button class="primary">${replay ? '用這題開始下一局' : '建立房間'}</button><p class="formError" role="alert"></p></form>`);
+  shownTopics = [];
+  shuffleTopics();
+}
+function selectTopic(topic) {
+  $('#sheetContent input[name=topic]').value = topic;
+  $('#bank').value = allTopics.includes(topic) ? topic : '';
+  for (const chip of $('#suggestions').children) chip.setAttribute('aria-pressed', String(chip.dataset.topic === topic));
+}
+function shuffleTopics() {
+  const history = $('#replayForm') ? state.pastTopics : [];
+  const pool = allTopics.filter(topic => topic !== state?.topic);
+  if (pool.length - shownTopics.length < 3) shownTopics = suggestedTopics;
+  const fresh = pool.filter(topic => !history.includes(topic));
+  const picks = drawTopics(fresh, shownTopics);
+  suggestedTopics = picks.concat(drawTopics(pool, [...shownTopics, ...picks], 3 - picks.length));
+  shownTopics = shownTopics.concat(suggestedTopics);
+  $('#suggestions').innerHTML = suggestedTopics.map(topic =>
+    `<button type="button" data-topic="${escape(topic)}">${escape(topic)}</button>`
+  ).join('');
+  selectTopic(suggestedTopics[0]);
 }
 function heading() {
   return '<h1 class="room-title">' + escape(state.topic) + '</h1>';
@@ -66,7 +98,7 @@ function heading() {
 function lobby() {
   const ready = state.players.filter(p => p.ready).length;
   if (screen !== 'lobby') {
-    app.innerHTML = `<div class="room-head"><div><p class="eyebrow">收照片中</p>${heading()}</div>${button('邀朋友 ↗','share')}</div>
+    app.innerHTML = `<div class="room-head"><div><p class="eyebrow">第 ${state.game} 局 · 收照片中</p>${heading()}</div>${button('邀朋友 ↗','share')}</div>
     <div class="columns"><section class="panel"><h2>挑一張你拍的</h2><form id="photoForm">
     <label class="picker"><img id="preview" alt="你選的照片" hidden><span id="fileLabel">＋ 從相簿選照片</span>
     <input id="file" type="file" accept="image/*" aria-label="從相簿選照片"></label>
@@ -83,21 +115,22 @@ function lobby() {
   $('#hostControls').innerHTML = state.host ? `<button class="primary" data-action="start" ${ready < 3 ? 'disabled' : ''}>用這 ${ready} 張開場</button><p class="note">至少三張就能開始。沒交件的朋友也能猜。</p>${button('保存房主管理連結','backup','link')} · ${button('刪除房間','delete','link')}` : '<p class="note">房主開場後，第一張照片會自動出現。</p>';
 }
 async function loadImage(key, selector) {
-  if (imageKey !== key || !imageTask) {
-    imageKey = key;
+  const roundKey = state.game + '/' + key;
+  if (imageKey !== roundKey || !imageTask) {
+    imageKey = roundKey;
     URL.revokeObjectURL(imageUrl || '');
     imageUrl = null;
-    imageTask = request(base + '/image/' + key, undefined, true);
+    imageTask = request(base + '/image/' + key + '?game=' + state.game, undefined, true);
   }
   try {
     const version = pickVersion;
     const blob = await imageTask;
-    if (key !== imageKey || !$(selector) || (key === 'mine' && (pendingImage || version !== pickVersion))) return;
+    if (roundKey !== imageKey || !$(selector) || (key === 'mine' && (pendingImage || version !== pickVersion))) return;
     imageUrl ??= URL.createObjectURL(blob);
     $(selector).src = imageUrl;
     $(selector).hidden = false;
   } catch {
-    if (key === imageKey) {
+    if (roundKey === imageKey) {
       imageTask = null;
       notify('照片讀取失敗，請點此頁的重試按鈕或重新整理。');
       if ($('#photoRetry')) $('#photoRetry').hidden = false;
@@ -112,7 +145,7 @@ function round() {
     : s.last ? '<p class="eyebrow">壓軸故事</p><h2>按快門前，發生了什麼？</h2><p>把你的猜想說給桌上的朋友聽。</p>'
     : s.own ? '<p class="eyebrow">這輪你是照片主人</p><h2>先保密，等朋友猜。</h2>' + button(s.choice ? '已準備好 ✓' : '我準備好了', 'ready')
     : `<p class="eyebrow">猜照片主人</p><h2>你猜是誰拍的？</h2><div class="choices">${s.players.filter(p => p.ready && p.id !== s.me).map(p => '<button aria-pressed="' + (s.choice === p.id) + '" data-choice="' + p.id + '">' + escape(p.name) + '</button>').join('')}</div>`;
-  const control = s.host ? button(revealed ? (s.last ? '結束這一桌' : '看下一張 →') : '揭曉這張', revealed ? 'next' : 'reveal', 'primary') : '<p class="note">等房主' + (revealed ? '翻到下一頁' : '揭曉') + '。</p>';
+  const control = s.host ? button(revealed ? (s.last ? '結算這一局' : '看下一張 →') : '揭曉這張', revealed ? 'next' : 'reveal', 'primary') : '<p class="note">等房主' + (revealed ? '翻到下一頁' : '揭曉') + '。</p>';
   app.innerHTML = `<div class="room-head"><div><p class="eyebrow">第 ${s.index + 1} 張 ／ 共 ${s.total} 張</p>${heading()}</div>${s.host ? button('保存房主管理連結','backup','link') : ''}</div>
     <div class="columns"><figure class="print active"><img id="roundPhoto" alt="本輪讓大家猜的照片"><button hidden id="photoRetry" data-action="retry">重新載入照片</button></figure>
     <section class="panel">${panel}${!revealed && !s.last ? '<p class="note">已準備 ' + s.count + ' ／ ' + s.players.length + ' 人</p>' : ''}${control}</section></div>`;
@@ -120,6 +153,15 @@ function round() {
 }
 function render(newState) {
   const same = state && JSON.stringify(state) === JSON.stringify(newState);
+  if (state?.me && state.game !== newState.game) {
+    pickVersion++;
+    pendingImage = undefined;
+    preparing = false;
+    URL.revokeObjectURL(imageUrl || '');
+    imageKey = imageUrl = imageTask = undefined;
+    screen = undefined;
+    if (sheet.open) sheet.close();
+  }
   state = newState;
   if (same) return;
   if (sheet.open && screen && screen !== state.phase && screen !== 'join') sheet.close();
@@ -129,9 +171,10 @@ function render(newState) {
   }
   if (state.phase === 'lobby') lobby();
   else if (state.phase === 'done') {
-    app.innerHTML = `<section class="panel single"><p class="eyebrow">本桌已收工</p><h1 class="room-title">${state.total} 張照片，<br>${state.total} 個故事。</h1>
+    app.innerHTML = `<section class="panel single"><p class="eyebrow">第 ${state.game} 局已結束</p><h1 class="room-title">${state.total} 張照片，<br>${state.total} 個故事。</h1>
     <p>這桌的題目是「${escape(state.topic)}」。${state.guessed ? '你猜了 ' + state.guessed + ' 張，猜中 ' + state.correct + ' 張。' : '謝謝你一起聽完。'}</p>
-    <a class="primary" href="/">回首頁再開一桌</a>${state.host ? button('立即刪除這桌照片','delete','link') : ''}</section>`;
+    ${state.host ? button('再玩一局 →','replay','primary') : '<p>留在這裡，房主選好題目就會一起進入下一局。</p>'}
+    <a class="link" href="/">回首頁</a>${state.host ? button('立即刪除這桌照片','delete','link') : ''}</section>`;
   } else round();
   screen = state.phase;
 }
@@ -160,7 +203,7 @@ async function work(fn, form) {
   } finally { busy = false; if (id && screen !== 'closed') sync(); }
 }
 async function mutate(action, body = {}) {
-  render(await request(base + '/' + action, { index: state.index, ...body }));
+  render(await request(base + '/' + action, { game: state.game, index: state.index, ...body }));
 }
 async function shrink(file) {
   const src = URL.createObjectURL(file);
@@ -179,6 +222,7 @@ async function shrink(file) {
   } finally { URL.revokeObjectURL(src); }
 }
 document.addEventListener('change', async event => {
+  if (event.target.id === 'bank' && event.target.value) { selectTopic(event.target.value); return; }
   if (event.target.id !== 'file' || !event.target.files[0]) return;
   const version = ++pickVersion;
   preparing = true;
@@ -197,12 +241,16 @@ document.addEventListener('change', async event => {
     }
   } finally { if (version === pickVersion) preparing = false; }
 });
+document.addEventListener('input', event => {
+  if (event.target.name === 'topic') selectTopic(event.target.value);
+});
 document.addEventListener('submit', event => {
   const form = event.target;
-  if (!['createForm','joinForm','photoForm'].includes(form.id)) return;
+  if (!['createForm','joinForm','photoForm','replayForm'].includes(form.id)) return;
   event.preventDefault();
   work(async () => {
     const fields = Object.fromEntries(new FormData(form));
+    if (form.id === 'replayForm') return mutate('replay', {topic: fields.topic});
     if (form.id === 'photoForm') {
       if (preparing) throw new Error('照片處理中，請稍候再交件。');
       if (!pendingImage && !state.players.find(p => p.id === state.me).ready) throw new Error('請先選一張照片。');
@@ -234,11 +282,14 @@ function share(backup) {
 document.addEventListener('click', event => {
   const el = event.target.closest('button, a');
   if (!el || el.disabled) return;
+  if (el.dataset.topic) return selectTopic(el.dataset.topic);
   if (el.dataset.demo) return demo(el.dataset.demo);
   if (el.dataset.choice) return work(() => mutate('vote', {choice: el.dataset.choice}));
   switch (el.dataset.action) {
     case 'demo': return demo();
-    case 'create': return createForm();
+    case 'create': return topicForm();
+    case 'shuffle': return shuffleTopics();
+    case 'replay': return topicForm(true);
     case 'share': return share(false);
     case 'backup': return share(true);
     case 'copy': return (async () => {
@@ -257,7 +308,7 @@ document.addEventListener('click', event => {
       return work(() => mutate('reveal'));
     case 'confirmReveal': sheet.close(); return work(() => mutate('reveal'));
     case 'delete': return modal('<h2>刪除這一桌？</h2><p>房間、照片與故事會一起刪除，所有人都無法再進入。</p>' + button('確認刪除','confirmDelete','primary'));
-    case 'confirmDelete': return work(async () => { await request(base + '/delete', {}); localStorage.removeItem(tokenKey); location.replace('/'); });
+    case 'confirmDelete': return work(async () => { await request(base + '/delete', {game:state.game}); localStorage.removeItem(tokenKey); location.replace('/'); });
   }
 });
 if (!id) home();

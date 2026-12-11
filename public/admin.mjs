@@ -36,7 +36,7 @@ async function refresh() {
   $('#live').textContent = `現存 ${overview.rooms} 桌，猜題與揭曉中 ${overview.playing} 桌。近 30 秒有 ${overview.online} 位玩家在 ${overview.occupied} 桌連線。`;
   $('#health').textContent = `${overview.playing || overview.online ? '建議等玩家離桌後再部署。' : '目前沒有觀察到玩家在線或遊戲進行中。'}　SQLite ${(overview.bytes/1048576).toFixed(1)} MB，程序記憶體 ${Math.round(overview.rss/1048576)} MB。`;
   const t = overview.totals;
-  $('#totals').textContent = `${t.visits} 次頁面瀏覽　／　${t.created} 桌建立　／　${t.started} 桌開場　／　${t.finished} 桌完賽`;
+  $('#totals').textContent = `${t.visits} 次頁面瀏覽　／　${t.created} 桌建立　／　${t.started} 局開場　／　${t.finished} 局完賽`;
   $('#days').replaceChildren(...overview.days.map(d=>row([d.day,d.visits,d.created,d.started,d.finished])));
   $('#rooms').replaceChildren(...list.rows.map(r => {
     const remove = document.createElement('button');
