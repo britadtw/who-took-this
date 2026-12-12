@@ -174,7 +174,8 @@ function render(newState) {
     app.innerHTML = `<section class="panel single"><p class="eyebrow">第 ${state.game} 局已結束</p><h1 class="room-title">${state.total} 張照片，<br>${state.total} 個故事。</h1>
     <p>這桌的題目是「${escape(state.topic)}」。${state.guessed ? '你猜了 ' + state.guessed + ' 張，猜中 ' + state.correct + ' 張。' : '謝謝你一起聽完。'}</p>
     ${state.host ? button('再玩一局 →','replay','primary') : '<p>留在這裡，房主選好題目就會一起進入下一局。</p>'}
-    <a class="link" href="/">回首頁</a>${state.host ? button('立即刪除這桌照片','delete','link') : ''}</section>`;
+    <a class="link" href="/">回首頁</a>${state.host ? button('立即刪除這桌照片','delete','link') : ''}
+    <a href="https://portaly.cc/bradmakeitagain/support" target="_blank" rel="noopener noreferrer" style="display:flex;align-items:center;justify-content:center;width:fit-content;min-height:44px;margin:4px auto 0;font-size:13px;font-weight:400;color:inherit;text-underline-offset:3px">☕ 請 Brad 喝杯咖啡</a></section>`;
   } else round();
   screen = state.phase;
 }
