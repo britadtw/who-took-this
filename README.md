@@ -58,3 +58,10 @@ docker compose ps
 ```
 
 預設入口為 http://127.0.0.1:3516 ，適合主機上的反向代理或 Tunnel。需要區網直接連入時可在 `.env` 設定 `HOST_BIND=0.0.0.0`。Compose 掛載與 Actions 同名的持久資料卷；同一主機擇一方式管理服務。更換版本或重啟時保留資料卷。
+
+## 搜尋與 AI 收錄
+
+- 公開頁只有首頁 `/`：伺服器把 `public/home.html` 的玩法、範例、FAQ 與 JSON-LD 插入首頁，並輸出 canonical 與可索引的 robots 標記。FAQ 結構化資料必須和頁面上的問答逐字一致，測試會檢查。
+- `/robots.txt`、`/sitemap.xml`、`/llms.txt` 由 `server.mjs` 產生，網址來源為 `PUBLIC_ORIGIN`。
+- 私人路由：房間頁 `/r/:id`（含失效頁）與 `/admin` 回傳 `noindex`，不列入 sitemap，也不輸出首頁的說明區塊。
+- 修改人數、題庫數量或照片保存時間時，同步更新 `public/home.html` 與 `server.mjs` 的 `llms.txt`。

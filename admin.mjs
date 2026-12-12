@@ -76,7 +76,7 @@ export function createAdmin({ db, password, now, readBody }) {
   async function handle({ req, res, url, output, json }) {
     check(secret, '找不到頁面。', 404);
     const path = url.pathname;
-    if (req.method === 'GET' && files.has(path)) return output(200, path === '/admin' ? 'text/html; charset=utf-8' : 'text/javascript', files.get(path));
+    if (req.method === 'GET' && files.has(path)) return output(200, path === '/admin' ? 'text/html; charset=utf-8' : 'text/javascript', files.get(path), path === '/admin' ? { 'X-Robots-Tag': 'noindex, nofollow' } : {});
     const cookie = (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith('wtt_admin='))?.slice(10);
     if (req.method !== 'GET') check(req.headers['x-admin-csrf'] === '1','請從後台執行操作。',403);
     const secure = req.socket.encrypted || req.headers['x-forwarded-proto']?.split(',')[0].trim() === 'https' ? '; Secure' : '';

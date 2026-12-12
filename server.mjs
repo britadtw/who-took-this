@@ -9,10 +9,48 @@ import { addPlayer, check, command, field, GameError, key, newRoom, view } from 
 
 const root = dirname(fileURLToPath(import.meta.url));
 const template = readFileSync(join(root, 'public/index.html'), 'utf8');
+const [homeHead, homeBody] = readFileSync(join(root, 'public/home.html'), 'utf8').split('<!--head-->')[1].split('<!--body-->').map(part => part.trim());
 const assets = new Map(['app.mjs', 'topics.mjs', 'qr.mjs', 'style.css', 'noodles.jpg'].map(file => [
   '/' + file, readFileSync(join(root, 'public', file))
 ]));
 const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+function publicText(path, origin) {
+  if (path === '/robots.txt') return ['text/plain; charset=utf-8', `User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /api/
+
+Sitemap: ${origin}/sitemap.xml
+`];
+  if (path === '/sitemap.xml') return ['application/xml; charset=utf-8', `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>${origin}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>
+</urlset>
+`];
+  if (path === '/llms.txt') return ['text/plain; charset=utf-8', `# 這張誰拍的？
+
+> 免費、免登入的照片聚會遊戲，給 3～12 位朋友。每人依主題交一張自己拍的照片和一句故事，照片匿名出現，大家猜是誰拍的；房主翻開答案後，換照片主人說故事。
+
+## 重點
+
+- 人數：3～12 人，每人一支手機、一張自己拍的照片。
+- 流程：房主開桌選主題 → 用 LINE 傳邀請連結 → 每人交照片與一句故事（160 字內）→ 輪流猜主人 → 翻開聽故事。最後一張改成口頭猜故事。
+- 主題：開桌時抽三題，題庫六類共 72 題，可重抽或自訂。
+- 成績：完賽後可看本局與跨局累計成績，可原桌再玩一局。
+- 隱私：照片只在房間內顯示；房間 24 小時到期並連同照片刪除，房主可立即刪除；上傳時縮到長邊 1280px，不含原始檔名與 EXIF；房間頁不提供搜尋引擎收錄。
+- 費用：免費，免註冊、免安裝。語言：繁體中文（台灣）。
+
+## 頁面
+
+- [首頁](${origin}/): 介紹、試猜示範、玩法、常見問題、開桌
+
+## 作者
+
+- [Brad 又做了個東西](https://portaly.cc/bradmakeitagain): 作者的作品總覽
+`];
+  return null;
+}
 
 function sharingOrigin(req) {
   if (process.env.PUBLIC_ORIGIN) return new URL(process.env.PUBLIC_ORIGIN).origin;
@@ -70,8 +108,8 @@ export function createApp({ dbPath = process.env.PHOTO_DB || join(root, 'data/ro
   const timer = setInterval(() => { purge(); admin.cleanup(); }, 60000).unref();
 
   const server = http.createServer(async (req, res) => {
-    const output = (code, type, data) => {
-      res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
+    const output = (code, type, data, extra = {}) => {
+      res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', ...extra });
       res.end(data);
     };
     const json = (data, code = 200) => output(code, 'application/json; charset=utf-8', JSON.stringify(data));
@@ -85,9 +123,14 @@ export function createApp({ dbPath = process.env.PHOTO_DB || join(root, 'data/ro
         const type = path.endsWith('jpg') ? 'image/jpeg' : path.endsWith('css') ? 'text/css' : 'text/javascript';
         return output(200, type, assets.get(path));
       }
+      // Canonical and sitemap URLs use the public site, never the LAN address used for local invites.
+      const siteOrigin = new URL(process.env.PUBLIC_ORIGIN || 'http://' + req.headers.host).origin;
+      const textFile = req.method === 'GET' ? publicText(path, siteOrigin) : null;
+      if (textFile) return output(200, textFile[0], textFile[1], { 'Cache-Control': 'public, max-age=3600' });
       if (req.method === 'GET' && (path === '/' || /^\/r\/[\w-]+$/.test(path))) {
-        let title = '這張誰拍的？';
-        let description = '每人帶一張照片，猜完換你說故事。';
+        const home = path === '/';
+        let title = '這張誰拍的？｜免費照片猜謎聚會遊戲，3～12 人免登入';
+        let description = '每人交一張自己拍的照片和一句故事，大家猜是誰拍的，翻開再聽主人說故事。3～12 人、免登入、免安裝，用 LINE 傳連結就能玩，照片 24 小時後自動刪除。';
         if (path !== '/') {
           const row = get.get(path.slice(3), now());
           check(row, '這桌已結束或連結已失效。', 404);
@@ -98,7 +141,12 @@ export function createApp({ dbPath = process.env.PHOTO_DB || join(root, 'data/ro
         if (!/bot|crawler|spider|facebookexternalhit|preview/i.test(req.headers['user-agent'] || '')) visit.run();
         const shareOrigin = sharingOrigin(req);
         const origin = shareOrigin || 'http://' + req.headers.host;
-        return output(200, 'text/html; charset=utf-8', template.replace('{{SHARE}}', () => esc(shareOrigin)).replaceAll('{{TITLE}}', () => esc(title)).replace('{{DESCRIPTION}}', () => esc(description)).replace('{{IMAGE}}', () => esc(new URL('/noodles.jpg', origin).href)));
+        // Only the home page is public; rooms hold private photos and must stay out of search.
+        const html = template.replace('{{HOME_HEAD}}', () => home ? homeHead : '').replace('{{HOME_BODY}}', () => home ? homeBody : '')
+          .replace('{{ROBOTS}}', home ? 'index,follow,max-image-preview:large' : 'noindex')
+          .replace('{{SHARE}}', () => esc(shareOrigin)).replaceAll('{{TITLE}}', () => esc(title)).replaceAll('{{DESCRIPTION}}', () => esc(description))
+          .replace('{{IMAGE}}', () => esc(new URL('/noodles.jpg', origin).href)).replaceAll('{{ORIGIN}}', () => esc(siteOrigin));
+        return output(200, 'text/html; charset=utf-8', html, home ? {} : { 'X-Robots-Tag': 'noindex' });
       }
       if (req.method === 'GET' && path === '/api/health') { db.prepare('SELECT id FROM rooms LIMIT 1').get(); return json({ ok: true }); }
       const body = req.method === 'POST' ? await readBody(req) : {};
@@ -171,7 +219,7 @@ export function createApp({ dbPath = process.env.PHOTO_DB || join(root, 'data/ro
       if (res.headersSent || res.destroyed) return;
       if (!(err instanceof GameError)) console.error(err.message);
       if (req.method === 'GET' && req.url.startsWith('/r/')) {
-        return output(err.status || 500, 'text/html; charset=utf-8', '<meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/style.css"><main><h1>這桌已關閉</h1><p>房間已刪除、過期，或邀請連結有誤。</p><a href="/">回首頁開一桌</a></main>');
+        return output(err.status || 500, 'text/html; charset=utf-8', '<meta charset="utf-8"><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/style.css"><main><h1>這桌已關閉</h1><p>房間已刪除、過期，或邀請連結有誤。</p><a href="/">回首頁開一桌</a></main>');
       }
       json({ error: err instanceof GameError ? err.message : '暫時無法完成，請再試一次。' }, err.status || 500);
     }

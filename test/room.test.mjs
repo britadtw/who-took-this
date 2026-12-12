@@ -211,3 +211,41 @@ test('a table survives restart, keeps answers private, finishes and deletes all 
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM photos').get().n, 0);
   db.close();
 });
+
+test('home is indexable with readable rules while private rooms stay noindex', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'who-took-this-seo-'));
+  const server = createApp({ dbPath: join(dir, 'test.sqlite') });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(async () => { await new Promise(resolve => server.close(resolve)); rmSync(dir, { recursive: true, force: true }); });
+  const origin = 'http://127.0.0.1:' + server.address().port;
+
+  const home = await fetch(origin + '/');
+  assert.equal(home.status, 200);
+  assert.equal(home.headers.get('x-robots-tag'), null);
+  const html = await home.text();
+  assert.match(html, /<meta name="robots" content="index,follow/);
+  assert.ok(html.includes('<link rel="canonical" href="' + origin + '/">'));
+  assert.match(html, /<meta name="description" content="[^"]{40,}">/);
+  assert.doesNotMatch(html, /\{\{[A-Z_]+\}\}/);
+  const ld = JSON.parse(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)[1]);
+  assert.ok(ld['@graph'].some(node => node['@type'] === 'WebApplication'));
+  for (const item of ld['@graph'].find(node => node['@type'] === 'FAQPage').mainEntity) {
+    assert.ok(html.includes('<summary>' + item.name + '</summary><p>' + item.acceptedAnswer.text + '</p>'), item.name);
+  }
+
+  const created = await (await fetch(origin + '/api/rooms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ topic: '最近一次把自己逗笑的照片', name: '測試房主' }) })).json();
+  const room = await fetch(origin + '/r/' + created.id);
+  assert.equal(room.status, 200);
+  assert.equal(room.headers.get('x-robots-tag'), 'noindex');
+  const roomHtml = await room.text();
+  assert.match(roomHtml, /<meta name="robots" content="noindex">/);
+  assert.doesNotMatch(roomHtml, /application\/ld\+json|rel="canonical"|class="about|\{\{[A-Z_]+\}\}/);
+  assert.match(await (await fetch(origin + '/r/missing-room')).text(), /noindex/);
+
+  assert.match(await (await fetch(origin + '/robots.txt')).text(), /Sitemap: http:\/\/127\.0\.0\.1:\d+\/sitemap\.xml/);
+  const sitemap = await (await fetch(origin + '/sitemap.xml')).text();
+  assert.match(sitemap, /<loc>http:\/\/127\.0\.0\.1:\d+\/<\/loc>/);
+  assert.doesNotMatch(sitemap, /\/r\//);
+  assert.match(await (await fetch(origin + '/llms.txt')).text(), /3～12 人/);
+});
