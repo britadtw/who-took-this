@@ -9,7 +9,7 @@ import { addPlayer, check, command, field, GameError, key, newRoom, view } from 
 
 const root = dirname(fileURLToPath(import.meta.url));
 const template = readFileSync(join(root, 'public/index.html'), 'utf8');
-const assets = new Map(['app.mjs', 'topics.mjs', 'style.css', 'noodles.jpg'].map(file => [
+const assets = new Map(['app.mjs', 'topics.mjs', 'qr.mjs', 'style.css', 'noodles.jpg'].map(file => [
   '/' + file, readFileSync(join(root, 'public', file))
 ]));
 const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -108,7 +108,7 @@ export function createApp({ dbPath = process.env.PHOTO_DB || join(root, 'data/ro
         db.prepare('INSERT INTO rooms VALUES (?, ?, ?)').run(id, room.expires, JSON.stringify(room));
         return json({ id, token: room.players[0].token }, 201);
       }
-      const match = /^\/api\/rooms\/([\w-]+)(?:\/(join|photo|start|vote|reveal|next|replay|delete|image)(?:\/(mine|\d+))?)?$/.exec(path);
+      const match = /^\/api\/rooms\/([\w-]+)(?:\/(join|photo|start|vote|reveal|next|replay|kick|delete|image)(?:\/(mine|\d+))?)?$/.exec(path);
       check(match, '找不到頁面。', 404);
       const [, id, action, index] = match;
       const row = get.get(id, now());
@@ -141,9 +141,9 @@ export function createApp({ dbPath = process.env.PHOTO_DB || join(root, 'data/ro
         db.prepare('DELETE FROM rooms WHERE id = ?').run(id);
         return json({ deleted: true });
       }
-      if (action === 'photo' || action === 'replay') {
+      if (action === 'photo' || action === 'replay' || action === 'kick') {
         let bytes;
-        if (action === 'replay') {
+        if (action === 'replay' || action === 'kick') {
           command(room, player, action, body);
         } else {
           check(room.phase === 'lobby', '這桌已開場，交件已截止。');
@@ -154,6 +154,7 @@ export function createApp({ dbPath = process.env.PHOTO_DB || join(root, 'data/ro
         db.exec('BEGIN IMMEDIATE');
         try {
           if (action === 'replay') db.prepare('DELETE FROM photos WHERE room = ?').run(id);
+          if (action === 'kick') db.prepare('DELETE FROM photos WHERE room = ? AND owner = ?').run(id, body.playerId);
           if (bytes) db.prepare('INSERT OR REPLACE INTO photos VALUES (?, ?, ?)').run(id, player.id, bytes);
           save.run(JSON.stringify(room), id);
           db.exec('COMMIT');

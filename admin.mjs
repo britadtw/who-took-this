@@ -83,7 +83,8 @@ export function createAdmin({ db, password, now, readBody }) {
     const setCookie = (value, seconds) => res.setHeader('Set-Cookie', `wtt_admin=${value}; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age=${seconds}${secure}`);
     if (req.method === 'POST' && path === '/api/admin/login') {
       const {password: input} = await readBody(req);
-      const ip = req.socket.remoteAddress;
+      const forwarded = process.env.TRUST_PROXY === '1' && req.headers['x-forwarded-for']?.split(',')[0].trim();
+      const ip = forwarded || req.socket.remoteAddress;
       const record = failures.get(ip);
       const active = record && record.until > now();
       check(!active || record.count < 8, '登入次數過多，請十分鐘後再試。',429);

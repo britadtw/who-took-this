@@ -6,13 +6,76 @@ import { join } from 'node:path';
 import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { createApp } from '../server.mjs';
-import { newRoom, addPlayer } from '../game.mjs';
+import { newRoom, addPlayer, command, view } from '../game.mjs';
+import { qrMatrix, qrSvg } from '../public/qr.mjs';
 
 test('name and capacity checks', () => {
   const room = newRoom('山上的一餐', '房主', 100);
   assert.throws(() => addPlayer(room, ' 房主 '), /暱稱/);
   for (let n = 1; n < 12; n++) addPlayer(room, '朋友' + n);
   assert.throws(() => addPlayer(room, '晚到'), /12/);
+});
+
+test('scoreboard tracks per-game and cumulative scores across replays', () => {
+  const room = newRoom('第一局', '房主', 100);
+  const b = addPlayer(room, '小安');
+  const c = addPlayer(room, '阿哲');
+  const d = addPlayer(room, '阿布');
+  const [a] = room.players;
+  for (const p of [a, b, c]) { p.ready = true; p.story = '故事'; }
+  command(room, a, 'start', {});
+  const order1 = [...room.order];
+  for (let i = 0; i < 3; i++) {
+    if (i < 2) {
+      for (const p of [a, b, c, d]) {
+        const owner = order1[i];
+        const wrong = order1.find(id => id !== owner && id !== p.id);
+        const choice = p.id === d.id ? owner : wrong;
+        command(room, p, 'vote', { index: i, choice });
+      }
+    }
+    command(room, a, 'reveal', { index: i });
+    command(room, a, 'next', { index: i });
+  }
+  const done1 = view(room, d);
+  assert.equal(done1.eligible, 2);
+  assert.equal(done1.correct, 2);
+  const d1 = done1.scores.find(s => s.id === d.id);
+  assert.deepEqual({ c: d1.correct, e: d1.eligible, tc: d1.totalCorrect, te: d1.totalEligible }, { c: 2, e: 2, tc: 2, te: 2 });
+  const lastOwner1 = done1.scores.find(s => s.id === order1[2]);
+  assert.equal(lastOwner1.eligible, 2);
+  const firstOwner1 = done1.scores.find(s => s.id === order1[0]);
+  assert.equal(firstOwner1.eligible, 1);
+
+  command(room, a, 'replay', { topic: '第二局' });
+  const late = addPlayer(room, '晚到');
+  for (const p of [a, b, c]) { p.ready = true; p.story = '新故事'; }
+  command(room, a, 'start', {});
+  const order2 = [...room.order];
+  for (let i = 0; i < 3; i++) {
+    if (i < 2) {
+      for (const p of [a, b, c, d, late]) {
+        command(room, p, 'vote', { index: i, choice: order2[i] });
+      }
+    }
+    command(room, a, 'reveal', { index: i });
+    command(room, a, 'next', { index: i });
+  }
+  const done2 = view(room, d);
+  const d2 = done2.scores.find(s => s.id === d.id);
+  assert.deepEqual({ c: d2.correct, e: d2.eligible, tc: d2.totalCorrect, te: d2.totalEligible }, { c: 2, e: 2, tc: 4, te: 4 });
+  const late2 = done2.scores.find(s => s.id === late.id);
+  assert.deepEqual({ c: late2.correct, e: late2.eligible, tc: late2.totalCorrect, te: late2.totalEligible }, { c: 2, e: 2, tc: 2, te: 2 });
+});
+
+test('qr encoder generates valid matrices and svg for room urls', () => {
+  const url = 'https://who-took-this.britad.com/r/8Fnss5sY6XC4V46Z';
+  const grid = qrMatrix(url);
+  assert.equal(grid.length, 29);
+  assert.equal(grid[grid.length - 8][8], 1);
+  const svg = qrSvg(url);
+  assert.match(svg, /^<svg class="qr" viewBox="0 0 37 37"/);
+  assert.equal(qrSvg('x'.repeat(200)), '');
 });
 
 test('a table survives restart, keeps answers private, finishes and deletes all photos', async t => {
@@ -51,8 +114,22 @@ test('a table survives restart, keeps answers private, finishes and deletes all 
   assert.equal((await api('/photo', { story: '測試', image: 'abc' }, tokens[0])).status, 400);
   for (let i = 0; i < 3; i++) assert.equal((await api('/photo', {story: '秘密' + i, image}, tokens[i])).status, 200);
   assert.equal((await api('/photo', {story: '秘密0'}, tokens[0])).status, 200);
+  const ghost = (await api('/join', { name: '幽靈' })).data.token;
+  const ghostId = (await api('', undefined, ghost)).data.me;
+  assert.equal((await api('/photo', { story: '會被清掉', image }, ghost)).status, 200);
+  assert.equal((await api('/kick', { playerId: ghostId }, tokens[1])).status, 403);
+  assert.equal((await api('/kick', { playerId: ids[0] }, tokens[0])).status, 404);
+  const afterKick = await api('/kick', { playerId: ghostId }, tokens[0]);
+  assert.equal(afterKick.status, 200);
+  assert.equal(afterKick.data.players.length, 4);
+  assert.equal((await api('', undefined, ghost)).data.me, undefined);
+  const kickStore = new DatabaseSync(dbPath);
+  assert.equal(kickStore.prepare('SELECT count(*) n FROM photos WHERE room=? AND owner=?').get(room.id, ghostId).n, 0);
+  kickStore.close();
+
   assert.equal((await api('/start', {}, tokens[2])).status, 403);
   assert.equal((await api('/start', {}, tokens[0])).data.total, 3);
+  assert.equal((await api('/kick', { playerId: ids[1] }, tokens[0])).status, 409);
   assert.equal((await api('/join', {name: '路人'})).status, 409);
   assert.equal((await api('/photo', {story: '遲到', image}, tokens[1])).status, 409);
   assert.equal((await api('/image/0')).status, 403);
@@ -71,8 +148,12 @@ test('a table survives restart, keeps answers private, finishes and deletes all 
       assert.ok(!tokens.some(k => JSON.stringify(data).includes(k)));
     }
     if (index < 2) {
+      assert.deepEqual(states[0].data.revealed.length, index);
+      assert.equal(states[0].data.pending.length, 4);
       for (const token of tokens) assert.equal((await api('/vote', {index, choice: ids[author]}, token)).status, 200);
-      assert.equal((await api('/vote', {index, choice: ids[author]}, tokens[3])).data.count, 4);
+      const voted = (await api('/vote', {index, choice: ids[author]}, tokens[3])).data;
+      assert.equal(voted.count, 4);
+      assert.deepEqual(voted.pending, []);
     } else {
       assert.ok(states[0].data.last);
       assert.equal((await api('/vote', {index, choice: ids[author]}, tokens[3])).status, 409);
@@ -88,6 +169,9 @@ test('a table survives restart, keeps answers private, finishes and deletes all 
   const result = (await api('', undefined, tokens[3])).data;
   assert.equal(result.phase, 'done');
   assert.equal(result.correct, 2);
+  assert.equal(result.eligible, 2);
+  assert.equal(result.scores.length, 4);
+  assert.ok(!tokens.some(k => JSON.stringify(result.scores).includes(k)));
   assert.equal((await api('/delete', {}, tokens[1])).status, 403);
   const replay = { game: 1, topic: '看見它就會想到某個朋友' };
   assert.equal((await api('/replay', replay, tokens[1])).status, 403);

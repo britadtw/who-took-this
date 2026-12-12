@@ -31,12 +31,27 @@ export function newRoom(topic, name, now) {
   addPlayer(room, name);
   return room;
 }
+function roundScore(room, playerId) {
+  const rounds = room.order.slice(0, -1).map((owner, i) => [owner, room.votes[i]?.[playerId]]).filter(([owner]) => owner !== playerId);
+  return {
+    eligible: rounds.length,
+    guessed: rounds.filter(([, vote]) => vote).length,
+    correct: rounds.filter(([owner, vote]) => vote === owner).length
+  };
+}
 export function command(room, player, action, body) {
   const host = player.id === room.players[0].id;
   if (action !== 'vote') check(host, '只有房主能操作。', 403);
   if (action === 'replay') {
     check(room.phase === 'done', '本局結束後才能再玩一局。');
     const topic = field(body.topic, 50, '主題');
+    for (const participant of room.players) {
+      const score = roundScore(room, participant.id);
+      participant.pastCorrect = (participant.pastCorrect ?? 0) + score.correct;
+      participant.pastEligible = (participant.pastEligible ?? 0) + score.eligible;
+      participant.ready = false;
+      participant.story = '';
+    }
     room.pastTopics = [...new Set([...(room.pastTopics || []), room.topic])];
     room.topic = topic;
     room.game = (room.game ?? 1) + 1;
@@ -44,10 +59,13 @@ export function command(room, player, action, body) {
     room.order = [];
     room.index = 0;
     room.votes = {};
-    for (const participant of room.players) {
-      participant.ready = false;
-      participant.story = '';
-    }
+    return;
+  }
+  if (action === 'kick') {
+    check(room.phase === 'lobby', '開場後不能移除玩家。');
+    const target = room.players.findIndex(p => p.id === body.playerId);
+    check(target > 0, '找不到這位玩家。', 404);
+    room.players.splice(target, 1);
     return;
   }
   if (action === 'start') {
@@ -95,11 +113,18 @@ export function view(room, player) {
   const last = room.index + 1 === room.order.length;
   Object.assign(state, { index: room.index, total: room.order.length, last });
   if (phase === 'done') {
-    const guesses = room.order.slice(0, -1).map((answer, i) => [answer, room.votes[i]?.[player.id]])
-      .filter(([answer, vote]) => answer !== player.id && vote);
-    return { ...state, pastTopics: [...(room.pastTopics || []), topic], guessed: guesses.length, correct: guesses.filter(([a, v]) => a === v).length };
+    const mine = roundScore(room, player.id);
+    const scores = room.players.map(p => {
+      const r = roundScore(room, p.id);
+      return {
+        id: p.id, name: p.name, correct: r.correct, eligible: r.eligible,
+        totalCorrect: (p.pastCorrect ?? 0) + r.correct, totalEligible: (p.pastEligible ?? 0) + r.eligible
+      };
+    });
+    return { ...state, pastTopics: [...(room.pastTopics || []), topic], guessed: mine.guessed, correct: mine.correct, eligible: mine.eligible, scores };
   }
-  Object.assign(state, { own, choice: votes[player.id], count: Object.keys(votes).length });
+  Object.assign(state, { own, choice: votes[player.id], count: Object.keys(votes).length, revealed: room.order.slice(0, room.index) });
+  if (phase === 'guess' && !last) state.pending = room.players.filter(p => !votes[p.id]).map(p => p.name);
   if (phase === 'reveal') {
     const author = room.players.find(p => p.id === owner);
     Object.assign(state, { author: author.name, story: author.story, correct: votes[player.id] === owner });
