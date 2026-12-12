@@ -273,6 +273,7 @@ function render(newState) {
     if (sheet.open) sheet.close();
     if (lightbox?.open) lightbox.close();
   }
+  if (newState.me && newState.phase === 'done' && (state?.phase !== 'done' || state?.game !== newState.game)) document.dispatchEvent?.(new Event('brad:finish'));
   state = newState;
   if (state.topic) document.title = state.topic + '｜這張誰拍的？';
   if (same) return;
