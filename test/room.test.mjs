@@ -224,6 +224,12 @@ test('home is indexable with readable rules while private rooms stay noindex', a
   assert.equal(home.status, 200);
   assert.equal(home.headers.get('x-robots-tag'), null);
   const html = await home.text();
+  assert.equal(html.match(/data-ad-slot=/g)?.length, 1);
+  assert.match(html, /一局的例子[\s\S]*data-ad-slot="2216995299"[\s\S]*id="faqTitle"/);
+  assert.match(html, /defer src="\/home-ad.js"/);
+  for (const path of ['/?room=test', '/?player=test', '/admin', '/r/missing-room']) {
+    assert.doesNotMatch(await (await fetch(origin + path)).text(), /home-ad\.js|data-ad-slot|adsbygoogle/, path);
+  }
   assert.match(html, /<meta name="robots" content="index,follow/);
   assert.ok(html.includes('<link rel="canonical" href="' + origin + '/">'));
   assert.match(html, /<meta name="description" content="[^"]{40,}">/);
@@ -239,6 +245,7 @@ test('home is indexable with readable rules while private rooms stay noindex', a
   assert.equal(room.status, 200);
   assert.equal(room.headers.get('x-robots-tag'), 'noindex');
   const roomHtml = await room.text();
+  assert.doesNotMatch(roomHtml, /home-ad\.js|data-ad-slot|adsbygoogle/);
   assert.match(roomHtml, /<meta name="robots" content="noindex">/);
   assert.doesNotMatch(roomHtml, /application\/ld\+json|rel="canonical"|class="about|\{\{[A-Z_]+\}\}/);
   assert.match(await (await fetch(origin + '/r/missing-room')).text(), /noindex/);

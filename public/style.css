@@ -121,3 +121,20 @@ dialog.lightbox img{max-width:100%;max-height:82vh;width:auto;height:auto;object
 .faq summary{cursor:pointer;font-weight:700;padding:11px 0;min-height:44px}
 .faq details p{margin:0 0 13px}
 body:has(#app .room-head) .about,body:has(#app .panel) .about{display:none}
+
+/* Reserve the banner and its label before requesting an ad. */
+.guide-ad {
+  --height: 50px;
+  width: min(90vw, 320px);
+  height: calc(22px + var(--height));
+  margin: 36px auto;
+  text-align: center;
+  color: var(--muted);
+}
+.guide-ad small { display: block; font-size: 12px; line-height: 22px; }
+.guide-ad ins { display: block; width: 100%; height: var(--height); }
+.guide-ad:has(ins[data-ad-status="unfilled"]) { display: none; }
+@media (max-width: 335px) { .guide-ad { display: none; } }
+@media (min-width: 530px) { .guide-ad { width: 468px; --height: 60px; } }
+@media (min-width: 820px) { .guide-ad { width: 728px; --height: 90px; } }
+body:has(dialog[open]) .guide-ad { visibility: hidden; }

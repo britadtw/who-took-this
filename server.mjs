@@ -10,7 +10,8 @@ import { addPlayer, check, command, field, GameError, key, newRoom, view } from 
 const root = dirname(fileURLToPath(import.meta.url));
 const template = readFileSync(join(root, 'public/index.html'), 'utf8');
 const [homeHead, homeBody] = readFileSync(join(root, 'public/home.html'), 'utf8').split('<!--head-->')[1].split('<!--body-->').map(part => part.trim());
-const assets = new Map(['app.mjs', 'topics.mjs', 'qr.mjs', 'style.css', 'noodles.jpg'].map(file => [
+const homeWithoutAd = homeBody.replace(/<!--ad-->[\s\S]*?<!--\/ad-->/, '');
+const assets = new Map(['home-ad.js', 'app.mjs', 'topics.mjs', 'qr.mjs', 'style.css', 'noodles.jpg'].map(file => [
   '/' + file, readFileSync(join(root, 'public', file))
 ]));
 const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -142,7 +143,8 @@ export function createApp({ dbPath = process.env.PHOTO_DB || join(root, 'data/ro
         const shareOrigin = sharingOrigin(req);
         const origin = shareOrigin || 'http://' + req.headers.host;
         // Only the home page is public; rooms hold private photos and must stay out of search.
-        const html = template.replace('{{HOME_HEAD}}', () => home ? homeHead : '').replace('{{HOME_BODY}}', () => home ? homeBody : '')
+        const content = home ? (req.url === '/' ? homeBody : homeWithoutAd) : '';
+        const html = template.replace('{{HOME_HEAD}}', () => home ? homeHead : '').replace('{{HOME_BODY}}', () => content)
           .replace('{{ROBOTS}}', home ? 'index,follow,max-image-preview:large' : 'noindex')
           .replace('{{SHARE}}', () => esc(shareOrigin)).replaceAll('{{TITLE}}', () => esc(title)).replaceAll('{{DESCRIPTION}}', () => esc(description))
           .replace('{{IMAGE}}', () => esc(new URL('/noodles.jpg', origin).href)).replaceAll('{{ORIGIN}}', () => esc(siteOrigin));

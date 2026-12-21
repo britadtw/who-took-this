@@ -65,3 +65,7 @@ docker compose ps
 - `/robots.txt`、`/sitemap.xml`、`/llms.txt` 由 `server.mjs` 產生，網址來源為 `PUBLIC_ORIGIN`。
 - 私人路由：房間頁 `/r/:id`（含失效頁）與 `/admin` 回傳 `noindex`，不列入 sitemap，也不輸出首頁的說明區塊。
 - 修改人數、題庫數量或照片保存時間時，同步更新 `public/home.html` 與 `server.mjs` 的 `llms.txt`。
+
+## 首頁廣告
+
+正式站只在不含查詢參數與片段的首頁啟用一則手動 AdSense 廣告。版位在公開介紹和常見問題之間，捲動接近才由 `public/home-ad.js` 載入。維持 britad.com 的自動廣告關閉。測試時攔截 Google 廣告請求，不點擊廣告。
