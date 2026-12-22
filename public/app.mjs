@@ -22,6 +22,8 @@ let imageKey, imageUrl, imageTask;
 let suggestedTopics = [];
 let shownTopics = [];
 let boardMode = 'round';
+// iPad 的 userAgent 寫的是 Macintosh，要再看觸控點數才分得出來。
+const phone = /Android|iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 function notify(message) {
   clearTimeout(noticeTimer);
@@ -431,7 +433,24 @@ function share(backup) {
   modal(`<h2>${backup ? '房主管理連結' : '邀朋友來猜'}</h2><p>${backup ? '存給自己，換手機時用這個連結接手。' : '把邀請貼進 LINE 群組，或讓同桌朋友直接掃碼。'}</p>
     ${qr ? `<div class="qr-box">${qr}</div>` : ''}
     <textarea id="shareText" readonly rows="${backup ? 2 : 4}">${escape(message)}</textarea>
-    <div class="modal-actions">${button('複製' + (backup ? '管理連結' : '邀請'), 'copy', 'primary')}${backup ? '' : '<a class="link" target="_blank" rel="noopener" href="https://line.me/R/share?text=' + encodeURIComponent(message) + '">傳送到 LINE ↗</a>'}</div>`);
+    <div class="modal-actions">${button('複製' + (backup ? '管理連結' : '邀請'), 'copy', 'primary')}${backup ? '' : '<a class="link" data-action="line" target="_blank" rel="noopener" href="https://line.me/R/share?text=' + encodeURIComponent(message) + '">傳送到 LINE ↗</a>'}</div>`);
+}
+// 複製分享視窗裡的文字，回傳按鈕上要顯示的結果。
+async function copyShare(done) {
+  try { await navigator.clipboard.writeText($('#shareText').value); return done; }
+  catch { $('#shareText').focus(); $('#shareText').select(); return phone ? '已選取，請長按複製' : '已選取，請按 Ctrl+C 或 ⌘C'; }
+}
+// line.me/R/share 只有手機上的 LINE 認得，在電腦會開到 LINE 官網，所以電腦改成複製同一段文字讓人貼上。
+async function sendToLine(event, link) {
+  if (phone) return;
+  event.preventDefault();
+  flash(link, await copyShare('已複製，貼到 LINE'));
+}
+function flash(el, words) {
+  el.dataset.label ??= el.textContent; // 連按兩下時，不能把「已複製」當成原本的字
+  el.textContent = words;
+  clearTimeout(el.flashing);
+  el.flashing = setTimeout(() => { el.textContent = el.dataset.label; }, 2200);
 }
 lightbox?.addEventListener('click', event => {
   if (event.target === lightbox) lightbox.close();
@@ -458,10 +477,8 @@ document.addEventListener('click', event => {
     case 'zoom':
       if ($('#roundPhoto')?.src && lightbox) { $('#lightboxImg').src = $('#roundPhoto').src; lightbox.showModal(); }
       return;
-    case 'copy': return (async () => {
-      try { await navigator.clipboard.writeText($('#shareText').value); el.textContent = '已複製 ✓'; }
-      catch { $('#shareText').focus(); $('#shareText').select(); el.textContent = '已選取，請長按複製'; }
-    })();
+    case 'copy': return copyShare('已複製 ✓').then(words => { el.textContent = words; });
+    case 'line': return sendToLine(event, el);
     case 'retry': return loadImage(state.index, '#roundPhoto');
     case 'ready': return work(() => mutate('vote'));
     case 'start': return work(() => mutate('start'));

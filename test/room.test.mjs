@@ -213,6 +213,32 @@ test('a table survives restart, keeps answers private, finishes and deletes all 
   db.close();
 });
 
+test('the LINE link opens on phones and copies the same invitation on computers', async t => {
+  const app = readFileSync(new URL('../public/app.mjs', import.meta.url), 'utf8');
+  // The share counter finds this link by its address, so the address stays the same on every device.
+  assert.ok(app.includes(`<a class="link" data-action="line" target="_blank" rel="noopener" href="https://line.me/R/share?text=' + encodeURIComponent(message)`));
+  assert.match(app, /case 'line': return sendToLine\(event, el\);/);
+  const code = [/^const phone = .+$/m, ...['copyShare', 'sendToLine', 'flash'].map(name => new RegExp(`^(async )?function ${name}\\(.*?^}$`, 'ms'))].map(part => app.match(part)[0]).join('\n');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const press = async (userAgent, maxTouchPoints, { times = 1, blocked = false } = {}) => {
+    const copied = [], link = { textContent: '傳送到 LINE ↗', dataset: {} }, box = { value: '邀請', focus() {}, select() { box.selected = true; } };
+    const clipboard = { writeText: async text => { if (blocked) throw new Error('blocked'); copied.push(text); } };
+    const send = new Function('navigator', '$', code + '\nreturn sendToLine;')({ userAgent, maxTouchPoints, clipboard }, () => box);
+    let stopped = 0;
+    for (let i = 0; i < times; i++) await send({ preventDefault: () => stopped++ }, link);
+    const shown = link.textContent;
+    t.mock.timers.tick(2200);
+    return { stopped, copied, shown, after: link.textContent, selected: Boolean(box.selected) };
+  };
+  const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15';
+  const untouched = { stopped: 0, copied: [], shown: '傳送到 LINE ↗', after: '傳送到 LINE ↗', selected: false };
+  assert.deepEqual(await press('Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)', 5), untouched);
+  assert.deepEqual(await press('Mozilla/5.0 (Linux; Android 10; K)', 5), untouched);
+  assert.deepEqual(await press(mac, 5), untouched, 'an iPad calls itself a Macintosh');
+  assert.deepEqual(await press(mac, 0, { times: 2 }), { stopped: 2, copied: ['邀請', '邀請'], shown: '已複製，貼到 LINE', after: '傳送到 LINE ↗', selected: false });
+  assert.deepEqual(await press('Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 10, { blocked: true }), { stopped: 1, copied: [], shown: '已選取，請按 Ctrl+C 或 ⌘C', after: '傳送到 LINE ↗', selected: true });
+});
+
 test('home is indexable with readable rules while private rooms stay noindex', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'who-took-this-seo-'));
   const server = createApp({ dbPath: join(dir, 'test.sqlite') });
