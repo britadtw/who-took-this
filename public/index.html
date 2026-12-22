@@ -8,11 +8,12 @@
 <meta property="og:type" content="website"><meta property="og:locale" content="zh_TW"><meta property="og:site_name" content="這張誰拍的？">
 <meta property="og:title" content="{{TITLE}}"><meta property="og:description" content="{{DESCRIPTION}}">
 <meta property="og:image" content="{{IMAGE}}"><meta name="twitter:card" content="summary_large_image">{{HOME_HEAD}}
-<link rel="stylesheet" href="/style.css"><script type="module" src="/app.mjs"></script>
+<link rel="icon" href="/favicon.ico" sizes="48x48"><link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192"><link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="stylesheet" href="{{STYLE}}"><script type="module" src="/app.mjs"></script>
 </head>
 <body>
 <header><a class="brand" href="/"><span class="camera" aria-hidden="true"></span>這張誰拍的？</a></header>
-<main id="app"><p>正在打開相簿…</p></main>{{HOME_BODY}}
+<main id="app">{{APP}}</main>{{HOME_BODY}}
 <p id="notice" role="status" aria-live="polite"></p>
 <dialog id="sheet"><form method="dialog"><button class="close" aria-label="關閉">×</button></form><div id="sheetContent"></div></dialog>
 <dialog id="lightbox" class="lightbox"><form method="dialog"><button class="close" aria-label="關閉放大檢視">×</button></form><img id="lightboxImg" alt="放大檢視的照片"></dialog>

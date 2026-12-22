@@ -26,7 +26,7 @@ button:hover,a:hover{filter:brightness(.92)}button:disabled{opacity:.47;cursor:d
 .note{font-size:.88rem;color:var(--muted);margin:12px 0}.intro .note{font-size:.82rem}
 .print{padding:clamp(10px,1.25vw,17px);background:var(--paper);color:var(--ink);box-shadow:0 18px 52px #091d1a55}
 .sample{transform:rotate(2deg);position:relative}.sample::before{content:"";width:82px;height:26px;position:absolute;top:-12px;left:40%;background:#d4bd91cd;transform:rotate(-6deg)}
-.print img{width:100%;display:block;object-fit:cover}.sample img{aspect-ratio:1.65}
+.print img{width:100%;display:block;object-fit:cover}.sample img{height:auto;aspect-ratio:1.65}
 .caption{padding:18px 10px 7px;min-height:145px}.caption .eyebrow,.panel .eyebrow{color:#556b54}
 .choices{display:flex;flex-wrap:wrap;gap:8px}.choices button{border-radius:30px;border-color:#8b9c87;padding:7px 18px}.choices button[aria-pressed=true]{background:var(--pine);color:var(--paper)}
 .room-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:26px}
@@ -138,3 +138,8 @@ body:has(#app .room-head) .about,body:has(#app .panel) .about{display:none}
 @media (min-width: 530px) { .guide-ad { width: 468px; --height: 60px; } }
 @media (min-width: 820px) { .guide-ad { width: 728px; --height: 90px; } }
 body:has(dialog[open]) .guide-ad { visibility: hidden; }
+
+/* Public topic list */
+.guide{width:min(760px,90vw);padding-bottom:26px}
+.guide h1{font-size:clamp(2.1rem,7vw,3.4rem);line-height:1.2;letter-spacing:-.03em}
+.guide .primary{margin-top:6px}

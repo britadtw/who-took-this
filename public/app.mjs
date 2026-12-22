@@ -50,14 +50,6 @@ async function request(path, body, raw = false) {
   }
   return raw ? res.blob() : res.json();
 }
-function home() {
-  app.innerHTML = `<section class="hero"><div class="intro"><p class="eyebrow">給 3–12 人的照片猜謎</p>
-  <h1>這張<br><em>誰拍的？</em></h1><p class="lead">從相簿挑一張照片，讓朋友猜猜主人。<br>翻開照片，換你講那天的故事。</p>
-  ${button('開一桌 <span>↗</span>', 'create', 'primary big')}
-  <p class="note">免登入 · 用 LINE 邀朋友一起玩</p></div>
-  <article class="print sample"><img src="/noodles.jpg" alt="山邊便利商店的窗台上，放著一碗剛泡好的麵"><div class="caption" id="sample"></div></article></section>`;
-  demo();
-}
 function demo(choice) {
   if (!choice) {
     $('#sample').innerHTML = `<p class="eyebrow">試猜一張</p><h2>誰拍了這碗泡麵？</h2><div class="choices">${['阿哲','小安','阿布'].map(n => '<button data-demo="' + n + '">' + n + '</button>').join('')}</div>`;
@@ -490,5 +482,5 @@ document.addEventListener('click', event => {
     case 'confirmDelete': return work(async () => { await request(base + '/delete', {game:state.game}); localStorage.removeItem(tokenKey); location.replace('/'); });
   }
 });
-if (!id) home();
+if (!id) demo(); // 首頁內容由伺服器輸出（public/home.html）
 else { sync(); setInterval(() => { if (!document.hidden && screen !== 'closed') sync(); }, 1500); document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); }); }

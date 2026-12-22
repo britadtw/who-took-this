@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
+import { allTopics } from '../public/topics.mjs';
 import { createApp } from '../server.mjs';
 import { newRoom, addPlayer, command, view } from '../game.mjs';
 import { qrMatrix, qrSvg } from '../public/qr.mjs';
@@ -253,6 +254,31 @@ test('home is indexable with readable rules while private rooms stay noindex', a
   assert.match(await (await fetch(origin + '/robots.txt')).text(), /Sitemap: http:\/\/127\.0\.0\.1:\d+\/sitemap\.xml/);
   const sitemap = await (await fetch(origin + '/sitemap.xml')).text();
   assert.match(sitemap, /<loc>http:\/\/127\.0\.0\.1:\d+\/<\/loc>/);
+  assert.match(sitemap, /<loc>http:\/\/127\.0\.0\.1:\d+\/topics<\/loc><lastmod>\d{4}-\d\d-\d\d<\/lastmod>/);
   assert.doesNotMatch(sitemap, /\/r\//);
+  assert.equal(ld['@graph'].find(node => node['@type'] === 'WebSite').name, '這張誰拍的？');
+  assert.equal(html.match(/<h1[ >]/g).length, 1);
+
+  // The topic page lists the whole bank the game draws from, without ads.
+  const topics = await fetch(origin + '/topics');
+  assert.equal(topics.status, 200);
+  assert.equal(topics.headers.get('x-robots-tag'), null);
+  const topicsHtml = await topics.text();
+  assert.equal(allTopics.length, 72);
+  for (const topic of allTopics) assert.ok(topicsHtml.includes('<li>' + topic + '</li>'), topic);
+  assert.ok(topicsHtml.includes('<link rel="canonical" href="' + origin + '/topics">') && html.includes('href="/topics"'));
+  assert.match(topicsHtml, /匿名統計說明[\s\S]*ops\/event/);
+  assert.doesNotMatch(topicsHtml, /\{\{[A-Z_]+\}\}|undefined|home-ad\.js|data-ad-slot|adsbygoogle/);
+
+  // HEAD answers like GET, static files can be cached, unknown pages lead back home.
+  for (const path of ['/', '/topics', '/robots.txt', '/og.jpg']) assert.equal((await fetch(origin + path, { method: 'HEAD' })).status, 200, path);
+  assert.match((await fetch(origin + /\/style\.css\?v=\w+/.exec(html)[0])).headers.get('cache-control'), /immutable/);
+  const image = await fetch(origin + '/og.jpg');
+  assert.equal((await fetch(origin + '/og.jpg', { headers: { 'If-None-Match': image.headers.get('etag') } })).status, 304);
+  assert.equal((await fetch(origin + '/favicon.ico')).headers.get('content-type'), 'image/x-icon');
+  assert.match(await (await fetch(origin + '/indexnow.txt')).text(), /^[a-f0-9]{32}$/);
+  const missing = await fetch(origin + '/nope');
+  assert.equal(missing.status, 404);
+  assert.match(await missing.text(), /name="robots" content="noindex"[\s\S]*href="\/"/);
   assert.match(await (await fetch(origin + '/llms.txt')).text(), /3～12 人/);
 });

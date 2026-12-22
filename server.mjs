@@ -1,20 +1,40 @@
 import http from 'node:http';
+import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { networkInterfaces } from 'node:os';
 import { createAdmin, setupMetrics } from './admin.mjs';
+import { categories } from './public/topics.mjs';
 import { addPlayer, check, command, field, GameError, key, newRoom, view } from './game.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const template = readFileSync(join(root, 'public/index.html'), 'utf8');
-const [homeHead, homeBody] = readFileSync(join(root, 'public/home.html'), 'utf8').split('<!--head-->')[1].split('<!--body-->').map(part => part.trim());
+const [homeHead, homeApp, homeBody] = readFileSync(join(root, 'public/home.html'), 'utf8').split('<!--head-->')[1].split(/<!--(?:app|body)-->/).map(part => part.trim());
 const homeWithoutAd = homeBody.replace(/<!--ad-->[\s\S]*?<!--\/ad-->/, '');
-const assets = new Map(['home-ad.js', 'app.mjs', 'topics.mjs', 'qr.mjs', 'style.css', 'noodles.jpg'].map(file => [
+const assets = new Map(['home-ad.js', 'app.mjs', 'topics.mjs', 'qr.mjs', 'style.css', 'noodles.jpg', 'og.jpg', 'icon-192.png', 'favicon.ico', 'indexnow.txt'].map(file => [
   '/' + file, readFileSync(join(root, 'public', file))
 ]));
+const types = { mjs: 'text/javascript', js: 'text/javascript', css: 'text/css', jpg: 'image/jpeg', png: 'image/png', ico: 'image/x-icon', txt: 'text/plain; charset=utf-8' };
+const etags = new Map([...assets].map(([path, body]) => [path, '"' + createHash('sha1').update(body).digest('hex').slice(0, 16) + '"']));
+const styleUrl = '/style.css?v=' + etags.get('/style.css').slice(1, 11);
 const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+// 可收錄的頁面與最近一次改動內容的日期；改了內文要一起更新日期。
+const pages = { '/': '2026-12-22', '/topics': '2026-12-22' };
+const topicNotes = {
+  '日常小事': '不用出門也有照片可以交，最適合暖身。',
+  '吃吃喝喝': '每個人的相簿都有，飯局等上菜的時候就能玩。',
+  '出門走走': '旅行回來的聚會選這類，可以順便交換景點。',
+  '朋友與家人': '適合認識一段時間的朋友，猜中的人通常也在故事裡。',
+  '眼力挑戰': '沒有現成照片就當場拍，給大家五分鐘找。',
+  '回憶翻箱': '年底、同學會和生日聚會特別合適，要留多一點時間說故事。'
+};
+// 題目頁直接用遊戲的題庫輸出；匿名計次沿用首頁那一份。
+const topicsPage = readFileSync(join(root, 'public/topics.html'), 'utf8')
+  .replace('{{TOPICS}}', () => Object.entries(categories).map(([name, list]) => `<section class="about"><h2>${esc(name)}</h2><p>${esc(topicNotes[name])}</p><ol>${list.map(topic => `<li>${esc(topic)}</li>`).join('')}</ol></section>`).join('\n'))
+  .replace('{{STATS}}', () => /<!-- brad-stats -->[\s\S]*<!-- end-stats -->/.exec(template)[0]).replace('{{STYLE}}', styleUrl);
 
 function publicText(path, origin) {
   if (path === '/robots.txt') return ['text/plain; charset=utf-8', `User-agent: *
@@ -26,7 +46,7 @@ Sitemap: ${origin}/sitemap.xml
 `];
   if (path === '/sitemap.xml') return ['application/xml; charset=utf-8', `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>${origin}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>
+${Object.entries(pages).map(([page, day]) => `  <url><loc>${origin}${page}</loc><lastmod>${day}</lastmod></url>`).join('\n')}
 </urlset>
 `];
   if (path === '/llms.txt') return ['text/plain; charset=utf-8', `# 這張誰拍的？
@@ -45,6 +65,7 @@ Sitemap: ${origin}/sitemap.xml
 ## 頁面
 
 - [首頁](${origin}/): 介紹、試猜示範、玩法、常見問題、開桌
+- [照片題目 72 個](${origin}/topics): 六類題目全文、選題方法、三種玩法
 
 ## 作者
 
@@ -117,17 +138,25 @@ export function createApp({ dbPath = process.env.PHOTO_DB || join(root, 'data/ro
     try {
       const url = new URL(req.url, 'http://localhost');
       const path = url.pathname;
+      // 連結檢查工具和爬蟲會送 HEAD；Node 會自動略過回應內容。
+      const probe = req.method === 'HEAD';
+      if (probe && !path.startsWith('/api/')) req.method = 'GET';
       if (path === '/admin' || path === '/admin.mjs' || path.startsWith('/api/admin/')) {
         return await admin.handle({req, res, url, output, json});
       }
       if (req.method === 'GET' && assets.has(path)) {
-        const type = path.endsWith('jpg') ? 'image/jpeg' : path.endsWith('css') ? 'text/css' : 'text/javascript';
-        return output(200, type, assets.get(path));
+        // 帶版本號的樣式和圖片可以留著用，程式每次都向伺服器確認。
+        const type = types[path.split('.').pop()];
+        const keep = path + url.search === styleUrl ? 'public, max-age=31536000, immutable' : type.startsWith('image/') ? 'public, max-age=86400' : 'no-cache';
+        const cache = { ETag: etags.get(path), 'Cache-Control': keep };
+        if (req.headers['if-none-match'] === etags.get(path)) return output(304, type, '', cache);
+        return output(200, type, assets.get(path), cache);
       }
       // Canonical and sitemap URLs use the public site, never the LAN address used for local invites.
       const siteOrigin = new URL(process.env.PUBLIC_ORIGIN || 'http://' + req.headers.host).origin;
       const textFile = req.method === 'GET' ? publicText(path, siteOrigin) : null;
       if (textFile) return output(200, textFile[0], textFile[1], { 'Cache-Control': 'public, max-age=3600' });
+      if (req.method === 'GET' && path === '/topics') return output(200, 'text/html; charset=utf-8', topicsPage.replaceAll('{{ORIGIN}}', () => esc(siteOrigin)));
       if (req.method === 'GET' && (path === '/' || /^\/r\/[\w-]+$/.test(path))) {
         const home = path === '/';
         let title = '這張誰拍的？｜免費照片猜謎聚會遊戲，3～12 人免登入';
@@ -139,18 +168,20 @@ export function createApp({ dbPath = process.env.PHOTO_DB || join(root, 'data/ro
           title = room.topic + '｜這張誰拍的？';
           description = room.players[0].name + ' 邀你玩照片猜主人的遊戲。' + (room.phase === 'lobby' ? '點進來交一張自己拍的照片。' : '這桌已開場。');
         }
-        if (!/bot|crawler|spider|facebookexternalhit|preview/i.test(req.headers['user-agent'] || '')) visit.run();
+        if (!probe && !/bot|crawler|spider|facebookexternalhit|preview/i.test(req.headers['user-agent'] || '')) visit.run();
         const shareOrigin = sharingOrigin(req);
         const origin = shareOrigin || 'http://' + req.headers.host;
         // Only the home page is public; rooms hold private photos and must stay out of search.
         const content = home ? (req.url === '/' ? homeBody : homeWithoutAd) : '';
         const html = template.replace('{{HOME_HEAD}}', () => home ? homeHead : '').replace('{{HOME_BODY}}', () => content)
+          .replace('{{APP}}', () => home ? homeApp : '<p>正在打開相簿…</p>').replace('{{STYLE}}', styleUrl)
           .replace('{{ROBOTS}}', home ? 'index,follow,max-image-preview:large' : 'noindex')
           .replace('{{SHARE}}', () => esc(shareOrigin)).replaceAll('{{TITLE}}', () => esc(title)).replaceAll('{{DESCRIPTION}}', () => esc(description))
-          .replace('{{IMAGE}}', () => esc(new URL('/noodles.jpg', origin).href)).replaceAll('{{ORIGIN}}', () => esc(siteOrigin));
+          .replace('{{IMAGE}}', () => esc(new URL(home ? '/og.jpg' : '/noodles.jpg', origin).href)).replaceAll('{{ORIGIN}}', () => esc(siteOrigin));
         return output(200, 'text/html; charset=utf-8', html, home ? {} : { 'X-Robots-Tag': 'noindex' });
       }
       if (req.method === 'GET' && path === '/api/health') { db.prepare('SELECT id FROM rooms LIMIT 1').get(); return json({ ok: true }); }
+      if (req.method === 'GET' && !path.startsWith('/api/')) return output(404, 'text/html; charset=utf-8', '<!doctype html><html lang="zh-Hant-TW"><meta charset="utf-8"><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width,initial-scale=1"><title>找不到這個頁面｜這張誰拍的？</title><link rel="stylesheet" href="' + styleUrl + '"><main class="guide"><h1>找不到這個頁面</h1><p>連結可能打錯了。</p><p><a class="primary" href="/">回首頁</a></p></main></html>');
       const body = req.method === 'POST' ? await readBody(req) : {};
       if (req.method === 'POST' && path === '/api/rooms') {
         const room = newRoom(body.topic, body.name, now());
