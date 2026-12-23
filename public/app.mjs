@@ -17,6 +17,10 @@ if (pendingRecovery) {
   history.replaceState(null, '', location.pathname);
 }
 let state, screen, renderedRound, busy = false, syncing = false, serial = 0;
+let poll; // 進行中的輪詢，按下按鈕時會取消它
+// 手機換網路或鎖螢幕後，請求可能永遠等不到回應，所以每個請求都有時限。
+const POLL_TIMEOUT = 8000, ACT_TIMEOUT = 10000, IMAGE_TIMEOUT = 30000;
+const SLOW_TIMEOUT = 60000; // 上傳照片要久一點；開桌和加入若太早放棄，會拿不到身分
 let pendingImage, preparing = false, pickVersion = 0, noticeTimer;
 let imageKey, imageUrl, imageTask;
 let suggestedTopics = [];
@@ -41,16 +45,21 @@ function modal(content) {
 function button(label, action, cls = '') {
   return '<button type="button" class="' + cls + '" data-action="' + action + '">' + label + '</button>';
 }
-async function request(path, body, raw = false) {
+async function request(path, body, { raw = false, timeout = ACT_TIMEOUT, controller = new AbortController() } = {}) {
   const headers = {};
   if (token) headers.Authorization = 'Bearer ' + token;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  const res = await fetch(path, { method: body === undefined ? 'GET' : 'POST', body: JSON.stringify(body), headers, cache: 'no-store' });
-  if (!res.ok) {
-    const msg = await res.json().catch(() => ({}));
-    throw Object.assign(new Error(msg.error || '連線中斷，請再試一次。'), { status: res.status });
-  }
-  return raw ? res.blob() : res.json();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const res = await fetch(path, { method: body === undefined ? 'GET' : 'POST', body: JSON.stringify(body), headers, cache: 'no-store', signal: controller.signal });
+    if (!res.ok) {
+      const msg = await res.json().catch(() => ({}));
+      throw Object.assign(new Error(msg.error || '連線中斷，請再試一次。'), { status: res.status });
+    }
+    return await (raw ? res.blob() : res.json());
+  } catch (e) {
+    throw e.status ? e : new Error('連線不穩，請再試一次。'); // 瀏覽器自己的錯誤訊息是英文
+  } finally { clearTimeout(timer); }
 }
 function demo(choice) {
   if (!choice) {
@@ -130,7 +139,7 @@ async function loadImage(key, selector) {
     imageKey = roundKey;
     URL.revokeObjectURL(imageUrl || '');
     imageUrl = null;
-    imageTask = request(base + '/image/' + key + '?game=' + state.game, undefined, true);
+    imageTask = request(base + '/image/' + key + '?game=' + state.game, undefined, { raw: true, timeout: IMAGE_TIMEOUT });
   }
   try {
     const version = pickVersion;
@@ -297,8 +306,9 @@ async function sync() {
   if (syncing || busy) return;
   syncing = true;
   const version = serial;
+  const controller = poll = new AbortController();
   try {
-    const s = await request(base);
+    const s = await request(base, undefined, { timeout: POLL_TIMEOUT, controller });
     if (version !== serial) return;
     if (pendingRecovery) {
       const candidate = pendingRecovery;
@@ -308,7 +318,7 @@ async function sync() {
       } else if (savedToken && savedToken !== candidate) {
         token = savedToken;
         notify('恢復連結無效，已保留原身分。');
-        const restored = await request(base);
+        const restored = await request(base, undefined, { timeout: POLL_TIMEOUT, controller });
         if (version === serial) render(restored);
         return;
       } else {
@@ -333,6 +343,7 @@ async function work(fn, form) {
   if (busy) return;
   busy = true;
   serial++;
+  poll?.abort();
   if (form) form.querySelector('.formError').textContent = '';
   try { await fn(); }
   catch (e) {
@@ -341,7 +352,7 @@ async function work(fn, form) {
   } finally { busy = false; if (id && screen !== 'closed') sync(); }
 }
 async function mutate(action, body = {}) {
-  render(await request(base + '/' + action, { game: state.game, index: state.index, ...body }));
+  render(await request(base + '/' + action, { game: state.game, index: state.index, ...body }, { timeout: action === 'photo' ? SLOW_TIMEOUT : ACT_TIMEOUT }));
 }
 async function shrink(file) {
   const src = URL.createObjectURL(file);
@@ -416,11 +427,11 @@ document.addEventListener('submit', event => {
     }
     localStorage.setItem('snapshot:name', fields.name.trim());
     if (form.id === 'createForm') {
-      const result = await request('/api/rooms', fields);
+      const result = await request('/api/rooms', fields, { timeout: SLOW_TIMEOUT });
       localStorage.setItem('snapshot:room:' + result.id, result.token);
       location.assign('/r/' + result.id);
     } else {
-      const result = await request(base + '/join', fields);
+      const result = await request(base + '/join', fields, { timeout: SLOW_TIMEOUT });
       token = result.token; localStorage.setItem(tokenKey, token);
       render(await request(base));
     }
