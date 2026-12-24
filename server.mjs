@@ -264,10 +264,14 @@ export function createApp({ dbPath = process.env.PHOTO_DB || join(root, 'data/ro
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 3237);
   const host = process.env.HOST || '0.0.0.0';
-  createApp().listen(port, host, () => {
+  const server = createApp().listen(port, host, () => {
     console.log('這張誰拍的？ http://localhost:' + port);
     if (host === '0.0.0.0') for (const nic of Object.values(networkInterfaces()).flat()) {
       if (nic.family === 'IPv4' && !nic.internal) console.log('同 Wi-Fi 試玩 http://' + nic.address + ':' + port);
     }
   });
+  // 主機換版時送 SIGTERM：讓進行中的請求存完再結束，最多等 5 秒。資料庫由 server 的 close 事件關閉。
+  const stop = () => { server.close(() => process.exit(0)); setTimeout(() => server.closeAllConnections(), 5000).unref(); };
+  process.on('SIGTERM', stop);
+  process.on('SIGINT', stop);
 }
