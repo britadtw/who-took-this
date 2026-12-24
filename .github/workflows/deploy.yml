@@ -54,6 +54,7 @@ jobs:
           network: main_network
           env: |
             PUBLIC_ORIGIN=${{ vars.PUBLIC_ORIGIN || 'https://who-took-this.britad.com' }}
+            MIN_FREE_GB=100
           secret_env: |
             ADMIN_PASSWORD=${{ secrets.ADMIN_PASSWORD }}
           volumes: |

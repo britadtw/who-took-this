@@ -14,12 +14,16 @@ export function field(value, max, label) {
   return value.trim();
 }
 export const key = () => randomBytes(24).toString('base64url');
-export function addPlayer(room, name) {
+// 手機在加入時自己帶一組鑰匙。回應在路上遺失時，再按一次就接回同一個座位，暱稱不會被自己占住。
+export function addPlayer(room, name, token) {
+  if (token !== undefined) check(/^[\w-]{32}$/.test(token), '無法加入，請重新整理後再試。', 400);
+  const seated = token && room.players.find(p => p.token === token);
+  if (seated) return seated;
   check(room.phase === 'lobby', '這桌已開場。');
   check(room.players.length < 12, '這桌已滿 12 人。');
   name = field(name, 18, '暱稱');
   check(!room.players.some(p => p.name === name), '暱稱已有人使用。若剛切換瀏覽器，請回原瀏覽器繼續。');
-  const player = { id: randomBytes(8).toString('hex'), token: key(), name, ready: false, story: '' };
+  const player = { id: randomBytes(8).toString('hex'), token: token ?? key(), name, ready: false, story: '' };
   room.players.push(player);
   return player;
 }
@@ -51,6 +55,7 @@ export function command(room, player, action, body) {
       participant.pastEligible = (participant.pastEligible ?? 0) + score.eligible;
       participant.ready = false;
       participant.story = '';
+      delete participant.size;
     }
     room.pastTopics = [...new Set([...(room.pastTopics || []), room.topic])];
     room.topic = topic;
@@ -123,6 +128,8 @@ export function view(room, player) {
     });
     return { ...state, pastTopics: [...(room.pastTopics || []), topic], guessed: mine.guessed, correct: mine.correct, eligible: mine.eligible, scores };
   }
+  // 照片的寬高讓畫面先留好位置，載入時下面的按鈕才不會移動。
+  state.size = room.players.find(p => p.id === owner)?.size;
   Object.assign(state, { own, choice: votes[player.id], count: Object.keys(votes).length, revealed: room.order.slice(0, room.index) });
   if (phase === 'guess' && !last) state.pending = room.players.filter(p => !votes[p.id]).map(p => p.name);
   if (phase === 'reveal') {

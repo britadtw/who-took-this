@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { check, GameError } from './game.mjs';
+import { visitorOf } from './limits.mjs';
 
 const files = new Map(['/admin', '/admin.mjs'].map(path => [path, readFileSync(new URL('./public/' + (path === '/admin' ? 'admin.html' : 'admin.mjs'), import.meta.url))]));
 const digest = text => createHash('sha256').update(text).digest();
@@ -33,6 +34,7 @@ export function createAdmin({ db, password, now, readBody }) {
   const secret = password?.trim();
   const passwordHash = secret && digest(secret);
   const sessions = new Map(), failures = new Map(), lastSeen = new Map();
+  const everyone = { count: 0, until: 0 }; // 換很多位址猜密碼時，全部加起來也有上限
   const prune = (map, time) => {
     for (const [key, entry] of map) if (entry.until <= time) map.delete(key);
   };
@@ -83,12 +85,13 @@ export function createAdmin({ db, password, now, readBody }) {
     const setCookie = (value, seconds) => res.setHeader('Set-Cookie', `wtt_admin=${value}; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age=${seconds}${secure}`);
     if (req.method === 'POST' && path === '/api/admin/login') {
       const {password: input} = await readBody(req);
-      const forwarded = process.env.TRUST_PROXY === '1' && req.headers['x-forwarded-for']?.split(',')[0].trim();
-      const ip = forwarded || req.socket.remoteAddress;
+      const ip = visitorOf(req);
       const record = failures.get(ip);
       const active = record && record.until > now();
-      check(!active || record.count < 8, '登入次數過多，請十分鐘後再試。',429);
+      if (everyone.until <= now()) Object.assign(everyone, { count: 0, until: now() + 600000 });
+      check((!active || record.count < 8) && everyone.count < 100, '登入次數過多，請十分鐘後再試。',429);
       if (typeof input !== 'string' || !timingSafeEqual(passwordHash,digest(input))) {
+        everyone.count++;
         failures.set(ip, {count: active ? record.count + 1 : 1, until: active ? record.until : now() + 600000});
         throw new GameError(401,'管理密碼錯誤。');
       }

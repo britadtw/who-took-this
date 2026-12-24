@@ -20,12 +20,13 @@ let state, screen, renderedRound, busy = false, syncing = false, serial = 0;
 let poll; // 進行中的輪詢，按下按鈕時會取消它
 // 手機換網路或鎖螢幕後，請求可能永遠等不到回應，所以每個請求都有時限。
 const POLL_TIMEOUT = 8000, ACT_TIMEOUT = 10000, IMAGE_TIMEOUT = 30000;
-const SLOW_TIMEOUT = 60000; // 上傳照片要久一點；開桌和加入若太早放棄，會拿不到身分
+const SLOW_TIMEOUT = 60000; // 上傳照片要久一點；開桌若太早放棄，會拿不到身分
 let pendingImage, preparing = false, pickVersion = 0, noticeTimer;
 let imageKey, imageUrl, imageTask;
 let suggestedTopics = [];
 let shownTopics = [];
 let boardMode = 'round';
+let joinKey; // 加入時自己帶的鑰匙；回應遺失時用同一把再試，才會接回同一個座位
 // iPad 的 userAgent 寫的是 Macintosh，要再看觸控點數才分得出來。
 const phone = /Android|iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
@@ -222,7 +223,7 @@ function round() {
   }
   if (lightbox?.open) lightbox.close();
   app.innerHTML = `<div class="room-head"><div><p class="eyebrow">第 ${s.index + 1} 張 ／ 共 ${s.total} 張</p>${heading()}</div></div>
-    <div class="columns"><figure class="print active"><button type="button" class="photo-zoom" data-action="zoom" aria-label="點擊放大檢視照片"><img id="roundPhoto" alt="本輪讓大家猜的照片"></button><figcaption class="zoom-hint">點照片可放大檢視</figcaption><button hidden id="photoRetry" data-action="retry">重新載入照片</button></figure>
+    <div class="columns"><figure class="print active"><button type="button" class="photo-zoom" data-action="zoom" aria-label="點擊放大檢視照片"><img id="roundPhoto" alt="本輪讓大家猜的照片"${s.size ? ` class="sized" style="--w:${Number(s.size[0])}px;--ratio:${s.size[0] / s.size[1]}"` : ''}></button><figcaption class="zoom-hint">點照片可放大檢視</figcaption><button hidden id="photoRetry" data-action="retry">重新載入照片</button></figure>
     <section class="panel" id="roundPanel">${roundPanelHtml(s)}</section></div>${s.host ? '<p class="room-foot">' + button('保存房主管理連結','backup','link') + '</p>' : ''}`;
   renderedRound = currentRound;
   loadImage(s.index, '#roundPhoto');
@@ -431,8 +432,9 @@ document.addEventListener('submit', event => {
       localStorage.setItem('snapshot:room:' + result.id, result.token);
       location.assign('/r/' + result.id);
     } else {
-      const result = await request(base + '/join', fields, { timeout: SLOW_TIMEOUT });
-      token = result.token; localStorage.setItem(tokenKey, token);
+      joinKey ??= btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24)))).replaceAll('+', '-').replaceAll('/', '_');
+      token = joinKey; localStorage.setItem(tokenKey, token);
+      await request(base + '/join', { ...fields, token }, { timeout: ACT_TIMEOUT });
       render(await request(base));
     }
   }, form);

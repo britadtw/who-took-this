@@ -1,7 +1,7 @@
 FROM node:22-alpine
 WORKDIR /app
 ENV NODE_ENV=production PHOTO_LAN_DISCOVERY=0 PORT=3237 PHOTO_DB=/app/data/rooms.sqlite TZ=Asia/Taipei
-COPY package.json game.mjs admin.mjs server.mjs ./
+COPY package.json game.mjs admin.mjs limits.mjs server.mjs ./
 COPY public ./public
 RUN mkdir data && chown node:node data
 USER node

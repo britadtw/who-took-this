@@ -1,12 +1,13 @@
 import http from 'node:http';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, statfsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { networkInterfaces } from 'node:os';
 import { createAdmin, setupMetrics } from './admin.mjs';
 import { categories } from './public/topics.mjs';
+import { createQuota, visitorOf } from './limits.mjs';
 import { addPlayer, check, command, field, GameError, key, newRoom, view } from './game.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -108,7 +109,20 @@ function imageBytes(value) {
   return bytes;
 }
 
-export function createApp({ dbPath = process.env.PHOTO_DB || join(root, 'data/rooms.sqlite'), now = Date.now, adminPassword = process.env.ADMIN_PASSWORD || process.env.ADMIN_TOKEN } = {}) {
+// 從 JPEG 檔頭讀出寬高；讀不到就不預留位置。
+function imageSize(bytes) {
+  for (let i = 2; i + 9 < bytes.length && bytes[i] === 0xff;) {
+    const marker = bytes[i + 1];
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+      const size = [bytes.readUInt16BE(i + 7), bytes.readUInt16BE(i + 5)];
+      return size[0] && size[1] ? size : undefined;
+    }
+    i += 2 + bytes.readUInt16BE(i + 2);
+  }
+}
+
+const GB = 1024 ** 3;
+export function createApp({ dbPath = process.env.PHOTO_DB || join(root, 'data/rooms.sqlite'), now = Date.now, adminPassword = process.env.ADMIN_PASSWORD || process.env.ADMIN_TOKEN, minFreeBytes = (Number(process.env.MIN_FREE_GB) || 1) * GB } = {}) {
   mkdirSync(dirname(dbPath), { recursive: true });
   const db = new DatabaseSync(dbPath);
   db.exec(`
@@ -126,6 +140,13 @@ export function createApp({ dbPath = process.env.PHOTO_DB || join(root, 'data/ro
   const purge = () => db.prepare('DELETE FROM rooms WHERE expires <= ?').run(now());
   const visit = setupMetrics(db);
   const admin = createAdmin({db, now, readBody, password: adminPassword});
+  // 一桌最多 12 張照片、24 小時後刪除。以下上限遠高於一般聚會，用來擋住有人把磁碟塞滿。
+  const roomQuota = createQuota(60, 3600000);
+  const photoQuota = createQuota(GB, 86400000);
+  const makeSpace = () => {
+    const disk = statfsSync(dirname(dbPath));
+    check(disk.bavail * disk.bsize > minFreeBytes, '伺服器空間不足，暫時不能交照片，請晚點再試。', 507);
+  };
   purge();
   const timer = setInterval(() => { purge(); admin.cleanup(); }, 60000).unref();
 
@@ -185,6 +206,7 @@ export function createApp({ dbPath = process.env.PHOTO_DB || join(root, 'data/ro
       const body = req.method === 'POST' ? await readBody(req) : {};
       if (req.method === 'POST' && path === '/api/rooms') {
         const room = newRoom(body.topic, body.name, now());
+        check(roomQuota(visitorOf(req), 1, now()), '這個網路一小時內開了太多桌，請晚點再試。', 429);
         const id = key().slice(0, 16);
         db.prepare('INSERT INTO rooms VALUES (?, ?, ?)').run(id, room.expires, JSON.stringify(room));
         return json({ id, token: room.players[0].token }, 201);
@@ -202,7 +224,7 @@ export function createApp({ dbPath = process.env.PHOTO_DB || join(root, 'data/ro
         return json(view(room, player));
       }
       if (req.method === 'POST' && action === 'join') {
-        const joined = addPlayer(room, body.name);
+        const joined = addPlayer(room, body.name, body.token);
         save.run(JSON.stringify(room), id);
         return json({ token: joined.token });
       }
@@ -230,6 +252,11 @@ export function createApp({ dbPath = process.env.PHOTO_DB || join(root, 'data/ro
           check(room.phase === 'lobby', '這桌已開場，交件已截止。');
           player.story = field(body.story, 160, '故事');
           bytes = body.image === undefined && player.ready ? null : imageBytes(body.image);
+          if (bytes) {
+            makeSpace();
+            check(photoQuota(visitorOf(req), bytes.length, now()), '這個網路今天交了太多照片，請明天再試。', 429);
+            player.size = imageSize(bytes);
+          }
           player.ready = true;
         }
         db.exec('BEGIN IMMEDIATE');

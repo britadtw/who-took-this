@@ -25,7 +25,8 @@ npm start
 - `PORT` 預設 3237，`HOST` 預設 0.0.0.0。只限本機時可指定 127.0.0.1。
 - `PHOTO_DB` 預設 data/rooms.sqlite。Docker 持久化請掛載可供 node 使用者寫入的 /app/data。
 - `PUBLIC_ORIGIN` 為部署後完整來源網址，例如 https://photos.example.com，供 LINE 預覽圖片使用。跨網路試玩需要一個手機能連上的 HTTPS 網址。
-- `TRUST_PROXY=1` 僅在部署於受信任反向代理（如 nginx）後方時啟用，讓後台登入失敗限流改依 `X-Forwarded-For` 區分來源 IP。
+- `MIN_FREE_GB` 是磁碟至少要留多少 GB，預設 1；低於這個數就暫停收照片。同一個網路每小時最多開 60 桌、每天最多交 1 GB 照片。
+- 登入失敗和用量依 `CF-Connecting-IP` 區分訪客。`TRUST_PROXY=1` 僅在部署於受信任反向代理（如 nginx）後方時啟用，讓後台登入失敗限流改依 `X-Forwarded-For` 區分來源 IP。
 - `npm test` 執行遊戲規則與 HTTP 整合測試。
 - 首頁泡麵照片為 AI 生成的虛構遊戲示範。玩家照片僅在房間內顯示。
 
