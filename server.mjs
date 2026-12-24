@@ -22,7 +22,7 @@ const styleUrl = '/style.css?v=' + etags.get('/style.css').slice(1, 11);
 const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 // 可收錄的頁面與最近一次改動內容的日期；改了內文要一起更新日期。
-const pages = { '/': '2026-12-22', '/topics': '2026-12-22' };
+const pages = { '/': '2026-12-24', '/topics': '2026-12-24' };
 const topicNotes = {
   '日常小事': '不用出門也有照片可以交，最適合暖身。',
   '吃吃喝喝': '每個人的相簿都有，飯局等上菜的時候就能玩。',
