@@ -28,14 +28,19 @@
  const host=location.hostname;
  if(!host.endsWith('.britad.com')||navigator.globalPrivacyControl||navigator.doNotTrack==='1')return;
  const useful=host==='useful.britad.com';
+ // LINE、Threads 這些 App 裡的瀏覽器通常不給來源網址，改看瀏覽器自己報的名稱。
+ function app(){
+  const ua=String(navigator.userAgent);
+  return /\bBarcelona\b/.test(ua)?'Threads':/\bInstagram\b/.test(ua)?'Instagram':/\bLine\//.test(ua)?'LINE':/\bFB(AN|AV|_IAB)\b/.test(ua)?'Facebook':'direct';
+ }
  function source(){
   try{
-   const h=new URL(document.referrer).hostname;
+   const {hostname:h,protocol}=new URL(document.referrer);
    if(h===host)return 'internal';
    for(const [domain,label] of Object.entries({'threads.com':'Threads','threads.net':'Threads','instagram.com':'Instagram','facebook.com':'Facebook','line.me':'LINE','google.com':'Google','google.com.tw':'Google','portaly.cc':'Portaly'}))
     if(h===domain||h.endsWith('.'+domain))return label;
-   return 'other';
-  }catch{return 'direct'}
+   return protocol.startsWith('http')?'other':app();
+  }catch{return app()}
  }
  function emit(type){
   const body={type};
