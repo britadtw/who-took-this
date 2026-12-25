@@ -264,7 +264,8 @@ function scoreboardHtml() {
   return `${header}<ol class="score-list">${items}</ol>`;
 }
 function render(newState) {
-  const same = state && JSON.stringify(state) === JSON.stringify(newState);
+  const shown = s => JSON.stringify({ ...s, seen: undefined });
+  const same = state && shown(state) === shown(newState);
   if (state?.me && state.game !== newState.game) {
     clearDraft(state.game);
     pickVersion++;
@@ -309,8 +310,10 @@ async function sync() {
   const version = serial;
   const controller = poll = new AbortController();
   try {
-    const s = await request(base, undefined, { timeout: POLL_TIMEOUT, controller });
+    const had = pendingRecovery ? null : state; // 換身分時一定要拿完整的房間
+    let s = await request(base + '?seen=' + (had?.seen || ''), undefined, { timeout: POLL_TIMEOUT, controller });
     if (version !== serial) return;
+    if (s.same) s = had; // 跟上次一樣
     if (pendingRecovery) {
       const candidate = pendingRecovery;
       pendingRecovery = null;

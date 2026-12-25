@@ -86,3 +86,19 @@ test('磁碟快滿時不收照片，房間照常使用', async t => {
   assert.match(sent.data.error, /空間不足/);
   assert.equal((await call('/api/rooms/' + room.id, undefined, { token: room.token })).data.players[0].ready, false);
 });
+
+test('房間沒有變化時只回一小段，一有變化就給完整內容', async t => {
+  const call = await start(t);
+  const { data: room } = await call('/api/rooms', { topic: '晚餐', name: '房主' });
+  const path = '/api/rooms/' + room.id, host = { token: room.token };
+  const { data: first } = await call(path + '?seen=', undefined, host);
+  assert.match(first.seen, /^[0-9a-f]{16}$/);
+  assert.deepEqual((await call(path + '?seen=' + first.seen, undefined, host)).data, { same: true });
+  const { data: guest } = await call(path + '/join', { name: '小安' });
+  const { data: next } = await call(path + '?seen=' + first.seen, undefined, host);
+  assert.deepEqual(next.players.map(p => p.name), ['房主', '小安']);
+  const other = (await call(path + '?seen=' + next.seen, undefined, { token: guest.token })).data;
+  assert.equal(other.host, false, '別人的畫面不會被當成一樣');
+  assert.equal((await call(path + '?seen=' + next.seen)).data.me, undefined, '沒有身分的人也拿到自己該看的內容');
+  assert.equal((await call(path, undefined, host)).data.seen, undefined, '還開著舊版頁面的人照常使用');
+});

@@ -221,7 +221,11 @@ export function createApp({ dbPath = process.env.PHOTO_DB || join(root, 'data/ro
       const player = room.players.find(p => p.token === token);
       if (req.method === 'GET' && !action) {
         if (player && room.phase !== 'done') admin.presence(id, player.id);
-        return json(view(room, player));
+        const state = view(room, player);
+        if (!url.searchParams.has('seen')) return json(state);
+        // Phones ask every 1.5 seconds. One that already has this exact state gets a few bytes back.
+        const seen = createHash('sha1').update(JSON.stringify(state)).digest('hex').slice(0, 16);
+        return json(url.searchParams.get('seen') === seen ? { same: true } : { ...state, seen });
       }
       if (req.method === 'POST' && action === 'join') {
         const joined = addPlayer(room, body.name, body.token);
